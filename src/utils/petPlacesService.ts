@@ -288,6 +288,8 @@ export interface KakaoMapsNamespace {
   ControlPosition: {
     TOPLEFT: unknown;
     TOPRIGHT: unknown;
+    LEFT?: unknown;
+    RIGHT?: unknown;
   };
   event: {
     addListener(

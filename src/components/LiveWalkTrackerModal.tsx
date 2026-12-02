@@ -440,7 +440,10 @@ export function LiveWalkTrackerModal({
           level: 4,
         });
 
-        map.addControl(new kakaoMaps.ZoomControl(), kakaoMaps.ControlPosition.TOPLEFT);
+        map.addControl(
+          new kakaoMaps.ZoomControl(),
+          kakaoMaps.ControlPosition.LEFT ?? kakaoMaps.ControlPosition.TOPLEFT,
+        );
 
         const userOverlay = new kakaoMaps.CustomOverlay({
           position: defaultLatLng,
@@ -728,7 +731,7 @@ export function LiveWalkTrackerModal({
         bounds.extend(new kakaoMaps.LatLng(pt.lat, pt.lng));
       });
       setFollowUser(false);
-      map.setBounds(bounds, 100, 36, 130, 36);
+      map.setBounds(bounds, 135, 36, 120, 36);
 
       setDetourRoute({place, route});
       setSelectedPlace(null);
@@ -829,123 +832,123 @@ export function LiveWalkTrackerModal({
       role="dialog"
       aria-modal="true"
       aria-label="실시간 GPS 산책 기록 지도"
-      className="fixed inset-0 z-[9990] flex flex-col w-full h-screen max-h-screen supports-[height:100dvh]:h-dvh supports-[height:100dvh]:max-h-dvh overflow-hidden bg-[#FBF8F4]"
+      className="fixed inset-0 z-[9990] w-full h-full overflow-hidden bg-[#EFEAE2]"
     >
-      {/* 1. Top Fixed Status & Category Header (shrink-0) */}
-      <header className="shrink-0 relative z-20 bg-white border-b border-[#EFE7DD] px-3 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:pb-3 shadow-sm">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-          <div className="grid grid-cols-3 gap-2 sm:gap-4 flex-1 min-w-0">
-            <div className="bg-[#FFF6EE] border border-[#F5DAC6] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
-              <p className="text-[10px] sm:text-[11px] font-semibold text-[#B9522F] flex items-center gap-1 whitespace-nowrap">
-                <Timer size={11} aria-hidden="true" />
-                <span>경과 시간</span>
-              </p>
-              <p className="text-sm sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight mt-0.5">
-                {formatElapsedClock(elapsedSeconds)}
-              </p>
+      {/* Full-viewport Kakao Map Canvas */}
+      <div ref={mapContainerRef} className="w-full h-full" />
+
+      {/* 1. Top Floating Status Bar & Category Filter Chips (inside map top area) */}
+      <div className="absolute top-3 left-3 right-3 z-20 max-w-5xl mx-auto pointer-events-none flex flex-col gap-2">
+        <header className="pointer-events-auto bg-white/95 backdrop-blur-md border border-[#EFE7DD] rounded-2xl px-3 sm:px-4 py-2.5 shadow-lg">
+          <div className="flex items-center justify-between gap-2 sm:gap-4">
+            <div className="grid grid-cols-3 gap-2 sm:gap-4 flex-1 min-w-0">
+              <div className="bg-[#FFF6EE] border border-[#F5DAC6] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-semibold text-[#B9522F] flex items-center gap-1 whitespace-nowrap">
+                  <Timer size={11} aria-hidden="true" />
+                  <span>경과 시간</span>
+                </p>
+                <p className="text-sm sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight mt-0.5">
+                  {formatElapsedClock(elapsedSeconds)}
+                </p>
+              </div>
+
+              <div className="bg-[#EEF6F0] border border-[#CBE5D1] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-semibold text-[#225536] flex items-center gap-1 whitespace-nowrap">
+                  <Route size={11} aria-hidden="true" />
+                  <span>이동 거리</span>
+                </p>
+                <p className="text-sm sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight mt-0.5 truncate">
+                  {distanceMeters >= 1000
+                    ? `${(distanceMeters / 1000).toFixed(2)}km`
+                    : `${distanceMeters}m`}
+                </p>
+              </div>
+
+              <div className="bg-[#FFF8EB] border border-[#F3DFC1] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-semibold text-[#9C5C16] flex items-center gap-1 whitespace-nowrap">
+                  <Flame size={11} aria-hidden="true" />
+                  <span>예상 칼로리</span>
+                </p>
+                <p className="text-sm sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight mt-0.5 truncate">
+                  {caloriesBurned} kcal
+                </p>
+              </div>
             </div>
 
-            <div className="bg-[#EEF6F0] border border-[#CBE5D1] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
-              <p className="text-[10px] sm:text-[11px] font-semibold text-[#225536] flex items-center gap-1 whitespace-nowrap">
-                <Route size={11} aria-hidden="true" />
-                <span>이동 거리</span>
-              </p>
-              <p className="text-sm sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight mt-0.5 truncate">
-                {distanceMeters >= 1000
-                  ? `${(distanceMeters / 1000).toFixed(2)}km`
-                  : `${distanceMeters}m`}
-              </p>
-            </div>
-
-            <div className="bg-[#FFF8EB] border border-[#F3DFC1] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
-              <p className="text-[10px] sm:text-[11px] font-semibold text-[#9C5C16] flex items-center gap-1 whitespace-nowrap">
-                <Flame size={11} aria-hidden="true" />
-                <span>예상 칼로리</span>
-              </p>
-              <p className="text-sm sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight mt-0.5 truncate">
-                {caloriesBurned} kcal
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              aria-label="산책 창 닫기"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-[#FBF8F4] border border-[#E5D9CB] text-[#6B6058] hover:text-[#2D2622] flex items-center justify-center shrink-0"
+            >
+              <X size={17} />
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleRequestClose}
-            aria-label="산책 창 닫기"
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#FBF8F4] border border-[#E5D9CB] text-[#6B6058] hover:text-[#2D2622] flex items-center justify-center shrink-0"
-          >
-            <X size={17} />
-          </button>
-        </div>
+          {/* Nearby Spot Category Filter Chips + Companion Dog Selector */}
+          <div className="mt-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5">
+            {FILTER_CHIPS.map((chip) => {
+              const isActive = activeCategory === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() =>
+                    setActiveCategory((prev) => (prev === chip.id ? null : chip.id))
+                  }
+                  className={`min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-2xl border text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    isActive
+                      ? 'bg-[#E87A54] border-[#E87A54] text-white shadow-xs'
+                      : 'bg-[#FBF8F4] border-[#EFE7DD] text-[#4A4039] hover:border-[#E87A54]/60'
+                  }`}
+                >
+                  <span aria-hidden="true">{chip.emoji}</span>
+                  <span>{chip.label}</span>
+                </button>
+              );
+            })}
 
-        {/* 2. Nearby Spot Category Filter Chips + Companion Dog Selector */}
-        <div className="max-w-5xl mx-auto mt-2.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5">
-          {FILTER_CHIPS.map((chip) => {
-            const isActive = activeCategory === chip.id;
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() =>
-                  setActiveCategory((prev) => (prev === chip.id ? null : chip.id))
-                }
-                className={`min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-2xl border text-xs font-bold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  isActive
-                    ? 'bg-[#E87A54] border-[#E87A54] text-white shadow-xs'
-                    : 'bg-[#FBF8F4] border-[#EFE7DD] text-[#4A4039] hover:border-[#E87A54]/60'
-                }`}
-              >
-                <span aria-hidden="true">{chip.emoji}</span>
-                <span>{chip.label}</span>
-              </button>
-            );
-          })}
+            {dogs.length > 0 && (
+              <div className="flex items-center gap-1 pl-1.5 ml-1 border-l border-[#EFE7DD] shrink-0">
+                {dogs.map((dog) => {
+                  const active = selectedDogIds.includes(dog.id);
+                  return (
+                    <button
+                      key={dog.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedDogIds((prev) =>
+                          prev.includes(dog.id)
+                            ? prev.filter((id) => id !== dog.id)
+                            : [...prev, dog.id],
+                        )
+                      }
+                      className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        active
+                          ? 'bg-[#FFF3EB] border-[#E87A54] text-[#B9522F]'
+                          : 'bg-[#FBF8F4] border-[#E5D9CB] text-[#7A6F67]'
+                      }`}
+                    >
+                      🐶 {dog.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-          {dogs.length > 0 && (
-            <div className="flex items-center gap-1 pl-1.5 ml-1 border-l border-[#EFE7DD] shrink-0">
-              {dogs.map((dog) => {
-                const active = selectedDogIds.includes(dog.id);
-                return (
-                  <button
-                    key={dog.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedDogIds((prev) =>
-                        prev.includes(dog.id)
-                          ? prev.filter((id) => id !== dog.id)
-                          : [...prev, dog.id],
-                      )
-                    }
-                    className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                      active
-                        ? 'bg-[#FFF3EB] border-[#E87A54] text-[#B9522F]'
-                        : 'bg-[#FBF8F4] border-[#E5D9CB] text-[#7A6F67]'
-                    }`}
-                  >
-                    🐶 {dog.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {placesLoading && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6B6058] whitespace-nowrap pl-1 shrink-0">
-              <Loader2 size={12} className="animate-spin text-[#E87A54]" aria-hidden="true" />
-              주변 검색 중...
-            </span>
-          )}
-        </div>
-      </header>
-
-      {/* 2. Middle Kakao Map Viewport (flex-1 relative w-full min-h-0) */}
-      <div className="flex-1 relative w-full min-h-0 bg-[#EFEAE2] overflow-hidden">
-        <div ref={mapContainerRef} className="w-full h-full" />
+            {placesLoading && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6B6058] whitespace-nowrap pl-1 shrink-0">
+                <Loader2 size={12} className="animate-spin text-[#E87A54]" aria-hidden="true" />
+                주변 검색 중...
+              </span>
+            )}
+          </div>
+        </header>
 
         {/* Discard Confirmation Overlay */}
         {confirmCancel && (
-          <div className="absolute top-3 left-3 right-3 z-30 max-w-md mx-auto bg-white rounded-2xl border border-[#F0BEA2] shadow-xl p-3.5 flex items-center justify-between gap-3">
+          <div className="pointer-events-auto max-w-md mx-auto w-full bg-white rounded-2xl border border-[#F0BEA2] shadow-xl p-3.5 flex items-center justify-between gap-3">
             <p className="text-xs font-semibold text-[#2D2622]">
               산책 기록을 저장하지 않고 종료할까요?
             </p>
@@ -970,7 +973,7 @@ export function LiveWalkTrackerModal({
 
         {/* Active Detour Banner */}
         {!confirmCancel && detourRoute && (
-          <div className="absolute top-3 left-14 right-3 z-20 max-w-md ml-auto bg-white/95 backdrop-blur-md rounded-2xl border-2 border-[#10B981] shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+          <div className="pointer-events-auto max-w-md ml-auto w-full bg-white/95 backdrop-blur-md rounded-2xl border-2 border-[#10B981] shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[11px] font-bold text-[#047857] flex items-center gap-1">
                 <Footprints size={12} aria-hidden="true" />
@@ -996,117 +999,117 @@ export function LiveWalkTrackerModal({
 
         {/* GPS Status Notice Pill (only if GPS unavailable/warning) */}
         {!confirmCancel && !detourRoute && gpsStatusNotice && (
-          <div className="absolute top-3 left-14 right-3 z-20 flex justify-end pointer-events-none">
+          <div className="flex justify-end">
             <div className="pointer-events-auto max-w-xs rounded-xl bg-white/92 backdrop-blur-sm border border-[#EFE7DD] px-3 py-1.5 text-[11px] font-medium text-[#574D46] shadow-sm">
               {gpsStatusNotice}
             </div>
           </div>
         )}
+      </div>
 
-        {/* SDK Error Fallback */}
-        {sdkError && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#FBF8F4]/92">
-            <div className="max-w-sm rounded-2xl bg-white border border-[#F0BEA2] shadow-md p-5 text-center space-y-2">
-              <p className="text-sm font-bold text-[#2D2622]">카카오맵을 불러오지 못했어요</p>
-              <p className="text-xs text-[#6B6058] leading-relaxed">{sdkError}</p>
-            </div>
+      {/* SDK Error Fallback */}
+      {sdkError && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#FBF8F4]/92">
+          <div className="max-w-sm rounded-2xl bg-white border border-[#F0BEA2] shadow-md p-5 text-center space-y-2">
+            <p className="text-sm font-bold text-[#2D2622]">카카오맵을 불러오지 못했어요</p>
+            <p className="text-xs text-[#6B6058] leading-relaxed">{sdkError}</p>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Floating [내 위치로] Button inside map viewport */}
-        {!sdkError && (
-          <button
-            type="button"
-            onClick={handleRecenter}
-            aria-label="내 실시간 위치로 지도 이동"
-            className={`absolute right-3 z-20 min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border shadow-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-              followUser
-                ? 'border-[#EA580C] text-[#C2410C]'
-                : 'border-[#DCE6F5] text-[#1D4ED8]'
-            } ${selectedPlace ? 'bottom-[156px] sm:bottom-[160px]' : 'bottom-3'}`}
+      {/* 2. Floating [내 위치로] Button (above bottom control bar at bottom-24 right-4 z-20) */}
+      {!sdkError && (
+        <button
+          type="button"
+          onClick={handleRecenter}
+          aria-label="내 실시간 위치로 지도 이동"
+          className={`absolute right-4 z-20 min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border shadow-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            followUser
+              ? 'border-[#EA580C] text-[#C2410C]'
+              : 'border-[#DCE6F5] text-[#1D4ED8]'
+          } ${selectedPlace ? 'bottom-64' : 'bottom-24'}`}
+        >
+          <Crosshair size={14} aria-hidden="true" />
+          <span>{isLiveGps ? '내 위치 추적 중' : '내 위치로'}</span>
+        </button>
+      )}
+
+      {/* Mini Store Card on Pin Click with [여기 들르기 (경로 안내)] */}
+      <AnimatePresence>
+        {selectedPlace && (
+          <motion.div
+            key={selectedPlace.id}
+            initial={{y: '100%', opacity: 0.4}}
+            animate={{y: 0, opacity: 1}}
+            exit={{y: '100%', opacity: 0}}
+            transition={{type: 'spring', stiffness: 360, damping: 32}}
+            className="absolute bottom-24 left-4 right-4 z-30 max-w-lg mx-auto bg-white rounded-2xl border border-[#EFE7DD] shadow-2xl p-3.5 sm:p-4 space-y-2.5"
           >
-            <Crosshair size={14} aria-hidden="true" />
-            <span>{isLiveGps ? '내 위치 추적 중' : '내 위치로'}</span>
-          </button>
-        )}
-
-        {/* Mini Store Card on Pin Click with [여기 들르기 (경로 안내)] inside map viewport */}
-        <AnimatePresence>
-          {selectedPlace && (
-            <motion.div
-              key={selectedPlace.id}
-              initial={{y: '100%', opacity: 0.4}}
-              animate={{y: 0, opacity: 1}}
-              exit={{y: '100%', opacity: 0}}
-              transition={{type: 'spring', stiffness: 360, damping: 32}}
-              className="absolute bottom-3 left-3 right-3 z-30 max-w-lg mx-auto bg-white rounded-2xl border border-[#EFE7DD] shadow-2xl p-3.5 sm:p-4 space-y-2.5"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-sm sm:text-base font-bold text-[#2D2622] truncate">
-                      {selectedPlace.name}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded-md bg-[#FFF3EB] border border-[#F5D6C3] text-[#C85A32] text-[10px] font-bold shrink-0">
-                      {selectedPlace.categoryLabel}
-                    </span>
-                    <span className="text-xs font-bold text-[#2563EB] tabular-nums shrink-0">
-                      {selectedPlace.distanceLabel}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#6B6058] truncate flex items-center gap-1">
-                    <MapPin size={12} className="text-[#E87A54] shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {selectedPlace.roadAddress || selectedPlace.address || '주소 정보 없음'}
-                    </span>
-                  </p>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="text-sm sm:text-base font-bold text-[#2D2622] truncate">
+                    {selectedPlace.name}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-md bg-[#FFF3EB] border border-[#F5D6C3] text-[#C85A32] text-[10px] font-bold shrink-0">
+                    {selectedPlace.categoryLabel}
+                  </span>
+                  <span className="text-xs font-bold text-[#2563EB] tabular-nums shrink-0">
+                    {selectedPlace.distanceLabel}
+                  </span>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    abortDetourRequest();
-                    setSelectedPlace(null);
-                    setRouteError('');
-                  }}
-                  aria-label="매장 미니 카드 닫기"
-                  className="min-h-[34px] min-w-[34px] rounded-xl text-[#8E8279] hover:bg-[#FBF8F4] flex items-center justify-center shrink-0"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              {routeError && (
-                <p className="text-[11px] font-semibold text-[#C04224] bg-[#FFF2EE] border border-[#F5C5B8] rounded-xl px-3 py-1.5">
-                  {routeError}
+                <p className="text-[11px] text-[#6B6058] truncate flex items-center gap-1">
+                  <MapPin size={12} className="text-[#E87A54] shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {selectedPlace.roadAddress || selectedPlace.address || '주소 정보 없음'}
+                  </span>
                 </p>
-              )}
+              </div>
 
               <button
                 type="button"
-                onClick={() => void handleStartDetourNavigation(selectedPlace)}
-                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shadow-xs"
+                onClick={() => {
+                  abortDetourRequest();
+                  setSelectedPlace(null);
+                  setRouteError('');
+                }}
+                aria-label="매장 미니 카드 닫기"
+                className="min-h-[34px] min-w-[34px] rounded-xl text-[#8E8279] hover:bg-[#FBF8F4] flex items-center justify-center shrink-0"
               >
-                {isRouting ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                    <span>도보 경로 탐색 중...</span>
-                  </>
-                ) : (
-                  <>
-                    <Footprints size={15} aria-hidden="true" />
-                    <span>여기 들르기 (경로 안내)</span>
-                  </>
-                )}
+                <X size={16} />
               </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+            </div>
 
-      {/* 3. Bottom Fixed Control Bar (shrink-0 pb-6 pt-3 px-4 bg-white) */}
-      <footer className="shrink-0 relative z-20 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 px-4 bg-white border-t border-[#EFE7DD] shadow-[0_-4px_18px_-6px_rgba(45,38,34,0.12)]">
-        <div className="max-w-lg mx-auto grid grid-cols-3 gap-2">
+            {routeError && (
+              <p className="text-[11px] font-semibold text-[#C04224] bg-[#FFF2EE] border border-[#F5C5B8] rounded-xl px-3 py-1.5">
+                {routeError}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void handleStartDetourNavigation(selectedPlace)}
+              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shadow-xs"
+            >
+              {isRouting ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <span>도보 경로 탐색 중...</span>
+                </>
+              ) : (
+                <>
+                  <Footprints size={15} aria-hidden="true" />
+                  <span>여기 들르기 (경로 안내)</span>
+                </>
+              )}
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 3. Bottom Floating Control Bar (absolute bottom-5 left-4 right-4 z-20) */}
+      <footer className="absolute bottom-5 left-4 right-4 z-20 max-w-lg mx-auto bg-white/95 backdrop-blur-md border border-[#EFE7DD] rounded-3xl p-2.5 sm:p-3 shadow-[0_12px_32px_-8px_rgba(45,38,34,0.28)]">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => setIsPaused((prev) => !prev)}
