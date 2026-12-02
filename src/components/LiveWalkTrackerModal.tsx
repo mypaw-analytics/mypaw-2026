@@ -834,11 +834,24 @@ export function LiveWalkTrackerModal({
       aria-label="실시간 GPS 산책 기록 지도"
       className="fixed inset-0 z-[9990] w-full h-full overflow-hidden bg-[#EFEAE2]"
     >
-      {/* Full-viewport Kakao Map Canvas */}
-      <div ref={mapContainerRef} className="w-full h-full" />
+      {/* Full-viewport Kakao Map Canvas (isolated at zIndex: 1 so internal Kakao layers stay below zIndex: 9999 overlays) */}
+      <div
+        ref={mapContainerRef}
+        className="w-full h-full relative"
+        style={{zIndex: 1, isolation: 'isolate'}}
+      />
 
-      {/* 1. Top Floating Status Bar & Category Filter Chips (inside map top area) */}
-      <div className="absolute top-3 left-3 right-3 z-20 max-w-5xl mx-auto pointer-events-none flex flex-col gap-2">
+      {/* 1. Top Floating Status Bar & Category Filter Chips */}
+      <div
+        className="max-w-5xl mx-auto pointer-events-none flex flex-col gap-2"
+        style={{
+          position: 'fixed',
+          top: '16px',
+          left: '12px',
+          right: '12px',
+          zIndex: 9999,
+        }}
+      >
         <header className="pointer-events-auto bg-white/95 backdrop-blur-md border border-[#EFE7DD] rounded-2xl px-3 sm:px-4 py-2.5 shadow-lg">
           <div className="flex items-center justify-between gap-2 sm:gap-4">
             <div className="grid grid-cols-3 gap-2 sm:gap-4 flex-1 min-w-0">
@@ -1009,7 +1022,10 @@ export function LiveWalkTrackerModal({
 
       {/* SDK Error Fallback */}
       {sdkError && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#FBF8F4]/92">
+        <div
+          className="flex items-center justify-center p-4 bg-[#FBF8F4]/92"
+          style={{position: 'fixed', inset: 0, zIndex: 9998}}
+        >
           <div className="max-w-sm rounded-2xl bg-white border border-[#F0BEA2] shadow-md p-5 text-center space-y-2">
             <p className="text-sm font-bold text-[#2D2622]">카카오맵을 불러오지 못했어요</p>
             <p className="text-xs text-[#6B6058] leading-relaxed">{sdkError}</p>
@@ -1017,17 +1033,23 @@ export function LiveWalkTrackerModal({
         </div>
       )}
 
-      {/* 2. Floating [내 위치로] Button (above bottom control bar at bottom-24 right-4 z-20) */}
+      {/* 2. Floating [내 위치로] Button */}
       {!sdkError && (
         <button
           type="button"
           onClick={handleRecenter}
           aria-label="내 실시간 위치로 지도 이동"
-          className={`absolute right-4 z-20 min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border shadow-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+          className={`min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border shadow-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
             followUser
               ? 'border-[#EA580C] text-[#C2410C]'
               : 'border-[#DCE6F5] text-[#1D4ED8]'
-          } ${selectedPlace ? 'bottom-64' : 'bottom-24'}`}
+          }`}
+          style={{
+            position: 'fixed',
+            bottom: selectedPlace ? '256px' : '96px',
+            right: '16px',
+            zIndex: 9999,
+          }}
         >
           <Crosshair size={14} aria-hidden="true" />
           <span>{isLiveGps ? '내 위치 추적 중' : '내 위치로'}</span>
@@ -1043,7 +1065,14 @@ export function LiveWalkTrackerModal({
             animate={{y: 0, opacity: 1}}
             exit={{y: '100%', opacity: 0}}
             transition={{type: 'spring', stiffness: 360, damping: 32}}
-            className="absolute bottom-24 left-4 right-4 z-30 max-w-lg mx-auto bg-white rounded-2xl border border-[#EFE7DD] shadow-2xl p-3.5 sm:p-4 space-y-2.5"
+            className="max-w-lg mx-auto bg-white rounded-2xl border border-[#EFE7DD] shadow-2xl p-3.5 sm:p-4 space-y-2.5"
+            style={{
+              position: 'fixed',
+              bottom: '96px',
+              left: '16px',
+              right: '16px',
+              zIndex: 10000,
+            }}
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1 space-y-1">
@@ -1107,8 +1136,17 @@ export function LiveWalkTrackerModal({
         )}
       </AnimatePresence>
 
-      {/* 3. Bottom Floating Control Bar (absolute bottom-5 left-4 right-4 z-20) */}
-      <footer className="absolute bottom-5 left-4 right-4 z-20 max-w-lg mx-auto bg-white/95 backdrop-blur-md border border-[#EFE7DD] rounded-3xl p-2.5 sm:p-3 shadow-[0_12px_32px_-8px_rgba(45,38,34,0.28)]">
+      {/* 3. Bottom Floating Control Bar */}
+      <footer
+        className="max-w-lg mx-auto bg-white/95 backdrop-blur-md border border-[#EFE7DD] rounded-3xl p-2.5 sm:p-3 shadow-[0_12px_32px_-8px_rgba(45,38,34,0.28)]"
+        style={{
+          position: 'fixed',
+          bottom: '24px',
+          left: '16px',
+          right: '16px',
+          zIndex: 9999,
+        }}
+      >
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
