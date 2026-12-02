@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {DogProfile, GpsCoord, RoutePoint} from '../types';
 import {
   DiscoveredPlace,
@@ -214,6 +215,8 @@ export function LiveWalkTrackerModal({
   const currentCoordRef = useRef<GpsCoord>(currentCoord);
   const pathCoordsRef = useRef<GpsCoord[]>([]);
   const distanceMetersRef = useRef(0);
+  const hasLiveGpsRef = useRef(false);
+  const liveAreaFetchedRef = useRef(false);
 
   isPausedRef.current = isPaused;
   followUserRef.current = followUser;
@@ -285,6 +288,14 @@ export function LiveWalkTrackerModal({
     setDistanceMeters(0);
     distanceMetersRef.current = 0;
     pathCoordsRef.current = [];
+    hasLiveGpsRef.current = false;
+    liveAreaFetchedRef.current = false;
+    const defaultCoord: GpsCoord = {
+      lat: SEOUL_CITY_HALL_COORDS.lat,
+      lng: SEOUL_CITY_HALL_COORDS.lng,
+    };
+    currentCoordRef.current = defaultCoord;
+    setCurrentCoord(defaultCoord);
     setIsLiveGps(false);
     setGpsStatusNotice('');
     setAreaLabel('');
@@ -301,6 +312,19 @@ export function LiveWalkTrackerModal({
     setRouteError('');
   }, [isOpen, dogs]);
 
+  // Lock background page scroll while full-screen tracker is open (prevents iOS WebView rubber-banding)
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [isOpen]);
+
   // 1-second stopwatch timer
   useEffect(() => {
     if (!isOpen || isPaused) return;
@@ -310,13 +334,14 @@ export function LiveWalkTrackerModal({
     return () => window.clearInterval(timer);
   }, [isOpen, isPaused]);
 
-  // Initialize Kakao Map + Real-Time navigator.geolocation.watchPosition
+  // Initialize Kakao Map immediately at Seoul City Hall, call relayout() after 300ms, then stream GPS non-blockingly
   useEffect(() => {
     if (!isOpen) return;
     const container = mapContainerRef.current;
     if (!container) return;
 
     let cancelled = false;
+    let relayoutTimerId: number | null = null;
 
     const appendGpsFix = (lat: number, lng: number, live: boolean) => {
       const map = mapInstanceRef.current;
@@ -336,22 +361,27 @@ export function LiveWalkTrackerModal({
         }
       }
 
-      if (isPausedRef.current) return;
+      if (!live || isPausedRef.current) return;
 
       const prevCoords = pathCoordsRef.current;
       if (prevCoords.length === 0) {
         const initialList = [nextCoord];
         pathCoordsRef.current = initialList;
 
-        if (map && kakaoMaps && !startOverlayRef.current) {
-          startOverlayRef.current = new kakaoMaps.CustomOverlay({
-            position: new kakaoMaps.LatLng(lat, lng),
-            content: createStartPinHtml(),
-            xAnchor: 0.5,
-            yAnchor: 1.9,
-            zIndex: 14,
-            map,
-          });
+        if (map && kakaoMaps) {
+          const kakaoLatLng = new kakaoMaps.LatLng(lat, lng);
+          if (!startOverlayRef.current) {
+            startOverlayRef.current = new kakaoMaps.CustomOverlay({
+              position: kakaoLatLng,
+              content: createStartPinHtml(),
+              xAnchor: 0.5,
+              yAnchor: 1.9,
+              zIndex: 14,
+              map,
+            });
+          }
+          walkCasingPolylineRef.current?.setPath([kakaoLatLng]);
+          walkPolylineRef.current?.setPath([kakaoLatLng]);
         }
         return;
       }
@@ -378,26 +408,43 @@ export function LiveWalkTrackerModal({
       }
     };
 
+    const handleLiveGpsFix = (lat: number, lng: number) => {
+      hasLiveGpsRef.current = true;
+      setGpsStatusNotice('');
+      appendGpsFix(lat, lng, true);
+
+      if (!liveAreaFetchedRef.current) {
+        liveAreaFetchedRef.current = true;
+        void reverseGeocodeArea(lat, lng).then((area) => {
+          if (!cancelled && area?.shortArea) {
+            setAreaLabel(area.shortArea);
+          }
+        });
+      }
+    };
+
     void (async () => {
       try {
         const kakaoMaps = await loadKakaoMapsSdk();
         if (cancelled || !mapContainerRef.current) return;
 
         kakaoMapsRef.current = kakaoMaps;
-        const initialGps = await getBrowserGpsCoords(5000, true);
-        if (cancelled || !mapContainerRef.current) return;
 
-        const startLatLng = new kakaoMaps.LatLng(initialGps.lat, initialGps.lng);
+        // 1. Immediately create Kakao Map centered at Seoul City Hall without waiting for GPS
+        const defaultLatLng = new kakaoMaps.LatLng(
+          SEOUL_CITY_HALL_COORDS.lat,
+          SEOUL_CITY_HALL_COORDS.lng,
+        );
         const map = new kakaoMaps.Map(mapContainerRef.current, {
-          center: startLatLng,
+          center: defaultLatLng,
           level: 4,
         });
 
         map.addControl(new kakaoMaps.ZoomControl(), kakaoMaps.ControlPosition.TOPLEFT);
 
         const userOverlay = new kakaoMaps.CustomOverlay({
-          position: startLatLng,
-          content: createLiveUserMarkerHtml(initialGps.isLiveGps),
+          position: defaultLatLng,
+          content: createLiveUserMarkerHtml(false),
           xAnchor: 0.5,
           yAnchor: 0.5,
           zIndex: 25,
@@ -406,7 +453,7 @@ export function LiveWalkTrackerModal({
 
         const walkCasingPolyline = new kakaoMaps.Polyline({
           map,
-          path: [startLatLng],
+          path: [],
           strokeWeight: 10,
           strokeColor: '#FFFFFF',
           strokeOpacity: 0.85,
@@ -415,7 +462,7 @@ export function LiveWalkTrackerModal({
 
         const walkPolyline = new kakaoMaps.Polyline({
           map,
-          path: [startLatLng],
+          path: [],
           strokeWeight: 6,
           strokeColor: '#EA580C',
           strokeOpacity: 0.96,
@@ -436,20 +483,27 @@ export function LiveWalkTrackerModal({
         walkCasingPolylineRef.current = walkCasingPolyline;
         walkPolylineRef.current = walkPolyline;
 
-        window.setTimeout(() => {
-          if (!cancelled) {
-            map.relayout();
+        // 2. Call map.relayout() 0.3s after mount so iOS WebView renders map tiles crisply
+        relayoutTimerId = window.setTimeout(() => {
+          if (cancelled || !mapInstanceRef.current) return;
+          mapInstanceRef.current.relayout();
+          const latest = currentCoordRef.current;
+          if (followUserRef.current) {
+            mapInstanceRef.current.setCenter(
+              new kakaoMaps.LatLng(latest.lat, latest.lng),
+            );
           }
-        }, 120);
+        }, 300);
 
-        appendGpsFix(initialGps.lat, initialGps.lng, initialGps.isLiveGps);
-        if (!initialGps.isLiveGps) {
-          setGpsStatusNotice('위치 권한이 꺼져 있어 기본 위치로 지도를 열었어요. GPS 허용 시 이동 경로가 기록돼요.');
-        }
-
-        void reverseGeocodeArea(initialGps.lat, initialGps.lng).then((area) => {
-          if (!cancelled && area?.shortArea) {
-            setAreaLabel(area.shortArea);
+        // 3. Fetch GPS in the background and smoothly pan once location is acquired
+        void getBrowserGpsCoords(5000, true).then((initialGps) => {
+          if (cancelled) return;
+          if (initialGps.isLiveGps) {
+            handleLiveGpsFix(initialGps.lat, initialGps.lng);
+          } else if (!hasLiveGpsRef.current) {
+            setGpsStatusNotice(
+              '위치 권한이 꺼져 있어 기본 위치로 지도를 열었어요. GPS 허용 시 이동 경로가 기록돼요.',
+            );
           }
         });
 
@@ -466,11 +520,10 @@ export function LiveWalkTrackerModal({
               ) {
                 return;
               }
-              setGpsStatusNotice('');
-              appendGpsFix(latitude, longitude, true);
+              handleLiveGpsFix(latitude, longitude);
             },
             () => {
-              if (cancelled) return;
+              if (cancelled || hasLiveGpsRef.current) return;
               setGpsStatusNotice('실시간 GPS 수신을 확인하고 있어요.');
             },
             {
@@ -492,6 +545,9 @@ export function LiveWalkTrackerModal({
 
     return () => {
       cancelled = true;
+      if (relayoutTimerId !== null) {
+        window.clearTimeout(relayoutTimerId);
+      }
       if (watchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
@@ -705,6 +761,22 @@ export function LiveWalkTrackerModal({
     setFollowUser(true);
     const pos = currentCoordRef.current;
     map.panTo(new kakaoMaps.LatLng(pos.lat, pos.lng));
+
+    if (!hasLiveGpsRef.current) {
+      void getBrowserGpsCoords(5000, true).then((gps) => {
+        if (!gps.isLiveGps || !mapInstanceRef.current || !kakaoMapsRef.current) return;
+        hasLiveGpsRef.current = true;
+        setGpsStatusNotice('');
+        const nextCoord: GpsCoord = {lat: gps.lat, lng: gps.lng};
+        currentCoordRef.current = nextCoord;
+        setCurrentCoord(nextCoord);
+        setIsLiveGps(true);
+        const kakaoLatLng = new kakaoMapsRef.current.LatLng(gps.lat, gps.lng);
+        userOverlayRef.current?.setPosition(kakaoLatLng);
+        userOverlayRef.current?.setContent(createLiveUserMarkerHtml(true));
+        mapInstanceRef.current.panTo(kakaoLatLng);
+      });
+    }
   };
 
   const handleStopAndSave = () => {
@@ -750,17 +822,17 @@ export function LiveWalkTrackerModal({
     onClose();
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="실시간 GPS 산책 기록 지도"
-      className="fixed inset-0 h-[100dvh] max-h-[100dvh] z-[9990] bg-[#FBF8F4] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[9990] flex flex-col w-full h-screen max-h-screen supports-[height:100dvh]:h-dvh supports-[height:100dvh]:max-h-dvh overflow-hidden bg-[#FBF8F4]"
     >
-      {/* 1. Top Live Metrics Status Bar (z-[9999] pinned above map) */}
-      <header className="relative z-[9999] bg-white border-b border-[#EFE7DD] px-3 sm:px-5 py-2.5 sm:py-3 shadow-sm shrink-0">
+      {/* 1. Top Fixed Status & Category Header (shrink-0) */}
+      <header className="shrink-0 relative z-20 bg-white border-b border-[#EFE7DD] px-3 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:pb-3 shadow-sm">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
           <div className="grid grid-cols-3 gap-2 sm:gap-4 flex-1 min-w-0">
             <div className="bg-[#FFF6EE] border border-[#F5DAC6] rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2 min-w-0">
@@ -867,13 +939,13 @@ export function LiveWalkTrackerModal({
         </div>
       </header>
 
-      {/* 3. Full-Screen Kakao Map Viewport (Isolated at z-0 so map tiles/controls never cover overlays) */}
-      <div className="relative z-0 flex-1 min-h-0 bg-[#EFEAE2] overflow-hidden">
-        <div ref={mapContainerRef} className="relative z-0 w-full h-full" />
+      {/* 2. Middle Kakao Map Viewport (flex-1 relative w-full min-h-0) */}
+      <div className="flex-1 relative w-full min-h-0 bg-[#EFEAE2] overflow-hidden">
+        <div ref={mapContainerRef} className="w-full h-full" />
 
         {/* Discard Confirmation Overlay */}
         {confirmCancel && (
-          <div className="absolute top-3 left-3 right-3 z-[9999] max-w-md mx-auto bg-white rounded-2xl border border-[#F0BEA2] shadow-xl p-3.5 flex items-center justify-between gap-3">
+          <div className="absolute top-3 left-3 right-3 z-30 max-w-md mx-auto bg-white rounded-2xl border border-[#F0BEA2] shadow-xl p-3.5 flex items-center justify-between gap-3">
             <p className="text-xs font-semibold text-[#2D2622]">
               산책 기록을 저장하지 않고 종료할까요?
             </p>
@@ -898,7 +970,7 @@ export function LiveWalkTrackerModal({
 
         {/* Active Detour Banner */}
         {!confirmCancel && detourRoute && (
-          <div className="absolute top-3 left-14 right-3 z-[9998] max-w-md ml-auto bg-white/95 backdrop-blur-md rounded-2xl border-2 border-[#10B981] shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+          <div className="absolute top-3 left-14 right-3 z-20 max-w-md ml-auto bg-white/95 backdrop-blur-md rounded-2xl border-2 border-[#10B981] shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-2.5">
             <div className="min-w-0">
               <p className="text-[11px] font-bold text-[#047857] flex items-center gap-1">
                 <Footprints size={12} aria-hidden="true" />
@@ -924,7 +996,7 @@ export function LiveWalkTrackerModal({
 
         {/* GPS Status Notice Pill (only if GPS unavailable/warning) */}
         {!confirmCancel && !detourRoute && gpsStatusNotice && (
-          <div className="absolute top-3 left-14 right-3 z-[9998] flex justify-end pointer-events-none">
+          <div className="absolute top-3 left-14 right-3 z-20 flex justify-end pointer-events-none">
             <div className="pointer-events-auto max-w-xs rounded-xl bg-white/92 backdrop-blur-sm border border-[#EFE7DD] px-3 py-1.5 text-[11px] font-medium text-[#574D46] shadow-sm">
               {gpsStatusNotice}
             </div>
@@ -933,108 +1005,108 @@ export function LiveWalkTrackerModal({
 
         {/* SDK Error Fallback */}
         {sdkError && (
-          <div className="absolute inset-0 z-[9998] flex items-center justify-center p-4 bg-[#FBF8F4]/92">
+          <div className="absolute inset-0 z-30 flex items-center justify-center p-4 bg-[#FBF8F4]/92">
             <div className="max-w-sm rounded-2xl bg-white border border-[#F0BEA2] shadow-md p-5 text-center space-y-2">
               <p className="text-sm font-bold text-[#2D2622]">카카오맵을 불러오지 못했어요</p>
               <p className="text-xs text-[#6B6058] leading-relaxed">{sdkError}</p>
             </div>
           </div>
         )}
-      </div>
 
-      {/* 4. Floating [내 위치로] Button (above bottom control box at bottom-28 right-4 z-[9998]) */}
-      {!sdkError && (
-        <button
-          type="button"
-          onClick={handleRecenter}
-          aria-label="내 실시간 위치로 지도 이동"
-          className={`fixed right-4 z-[9998] min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border shadow-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            followUser
-              ? 'border-[#EA580C] text-[#C2410C]'
-              : 'border-[#DCE6F5] text-[#1D4ED8]'
-          } ${selectedPlace ? 'bottom-72 sm:bottom-64' : 'bottom-28'}`}
-        >
-          <Crosshair size={14} aria-hidden="true" />
-          <span>{isLiveGps ? '내 위치 추적 중' : '내 위치로'}</span>
-        </button>
-      )}
-
-      {/* 5. Mini Store Card on Pin Click with [여기 들르기 (경로 안내)] */}
-      <AnimatePresence>
-        {selectedPlace && (
-          <motion.div
-            key={selectedPlace.id}
-            initial={{y: '100%', opacity: 0.4}}
-            animate={{y: 0, opacity: 1}}
-            exit={{y: '100%', opacity: 0}}
-            transition={{type: 'spring', stiffness: 360, damping: 32}}
-            className="fixed bottom-28 left-4 right-4 z-[9999] max-w-lg mx-auto bg-white rounded-2xl border border-[#EFE7DD] shadow-2xl p-3.5 sm:p-4 space-y-2.5"
+        {/* Floating [내 위치로] Button inside map viewport */}
+        {!sdkError && (
+          <button
+            type="button"
+            onClick={handleRecenter}
+            aria-label="내 실시간 위치로 지도 이동"
+            className={`absolute right-3 z-20 min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border shadow-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              followUser
+                ? 'border-[#EA580C] text-[#C2410C]'
+                : 'border-[#DCE6F5] text-[#1D4ED8]'
+            } ${selectedPlace ? 'bottom-[156px] sm:bottom-[160px]' : 'bottom-3'}`}
           >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 className="text-sm sm:text-base font-bold text-[#2D2622] truncate">
-                    {selectedPlace.name}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-md bg-[#FFF3EB] border border-[#F5D6C3] text-[#C85A32] text-[10px] font-bold shrink-0">
-                    {selectedPlace.categoryLabel}
-                  </span>
-                  <span className="text-xs font-bold text-[#2563EB] tabular-nums shrink-0">
-                    {selectedPlace.distanceLabel}
-                  </span>
+            <Crosshair size={14} aria-hidden="true" />
+            <span>{isLiveGps ? '내 위치 추적 중' : '내 위치로'}</span>
+          </button>
+        )}
+
+        {/* Mini Store Card on Pin Click with [여기 들르기 (경로 안내)] inside map viewport */}
+        <AnimatePresence>
+          {selectedPlace && (
+            <motion.div
+              key={selectedPlace.id}
+              initial={{y: '100%', opacity: 0.4}}
+              animate={{y: 0, opacity: 1}}
+              exit={{y: '100%', opacity: 0}}
+              transition={{type: 'spring', stiffness: 360, damping: 32}}
+              className="absolute bottom-3 left-3 right-3 z-30 max-w-lg mx-auto bg-white rounded-2xl border border-[#EFE7DD] shadow-2xl p-3.5 sm:p-4 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h3 className="text-sm sm:text-base font-bold text-[#2D2622] truncate">
+                      {selectedPlace.name}
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-md bg-[#FFF3EB] border border-[#F5D6C3] text-[#C85A32] text-[10px] font-bold shrink-0">
+                      {selectedPlace.categoryLabel}
+                    </span>
+                    <span className="text-xs font-bold text-[#2563EB] tabular-nums shrink-0">
+                      {selectedPlace.distanceLabel}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#6B6058] truncate flex items-center gap-1">
+                    <MapPin size={12} className="text-[#E87A54] shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      {selectedPlace.roadAddress || selectedPlace.address || '주소 정보 없음'}
+                    </span>
+                  </p>
                 </div>
-                <p className="text-[11px] text-[#6B6058] truncate flex items-center gap-1">
-                  <MapPin size={12} className="text-[#E87A54] shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    {selectedPlace.roadAddress || selectedPlace.address || '주소 정보 없음'}
-                  </span>
-                </p>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    abortDetourRequest();
+                    setSelectedPlace(null);
+                    setRouteError('');
+                  }}
+                  aria-label="매장 미니 카드 닫기"
+                  className="min-h-[34px] min-w-[34px] rounded-xl text-[#8E8279] hover:bg-[#FBF8F4] flex items-center justify-center shrink-0"
+                >
+                  <X size={16} />
+                </button>
               </div>
+
+              {routeError && (
+                <p className="text-[11px] font-semibold text-[#C04224] bg-[#FFF2EE] border border-[#F5C5B8] rounded-xl px-3 py-1.5">
+                  {routeError}
+                </p>
+              )}
 
               <button
                 type="button"
-                onClick={() => {
-                  abortDetourRequest();
-                  setSelectedPlace(null);
-                  setRouteError('');
-                }}
-                aria-label="매장 미니 카드 닫기"
-                className="min-h-[34px] min-w-[34px] rounded-xl text-[#8E8279] hover:bg-[#FBF8F4] flex items-center justify-center shrink-0"
+                onClick={() => void handleStartDetourNavigation(selectedPlace)}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shadow-xs"
               >
-                <X size={16} />
+                {isRouting ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                    <span>도보 경로 탐색 중...</span>
+                  </>
+                ) : (
+                  <>
+                    <Footprints size={15} aria-hidden="true" />
+                    <span>여기 들르기 (경로 안내)</span>
+                  </>
+                )}
               </button>
-            </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
 
-            {routeError && (
-              <p className="text-[11px] font-semibold text-[#C04224] bg-[#FFF2EE] border border-[#F5C5B8] rounded-xl px-3 py-1.5">
-                {routeError}
-              </p>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleStartDetourNavigation(selectedPlace)}
-              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shadow-xs"
-            >
-              {isRouting ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                  <span>도보 경로 탐색 중...</span>
-                </>
-              ) : (
-                <>
-                  <Footprints size={15} aria-hidden="true" />
-                  <span>여기 들르기 (경로 안내)</span>
-                </>
-              )}
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 6. Floating Bottom Control Card (fixed bottom-6 left-4 right-4 z-[9999]) */}
-      <footer className="fixed bottom-6 left-4 right-4 z-[9999] max-w-lg mx-auto bg-white/95 backdrop-blur-md border border-[#EFE7DD] rounded-3xl p-2.5 sm:p-3 shadow-[0_12px_32px_-8px_rgba(45,38,34,0.28)]">
-        <div className="grid grid-cols-3 gap-2">
+      {/* 3. Bottom Fixed Control Bar (shrink-0 pb-6 pt-3 px-4 bg-white) */}
+      <footer className="shrink-0 relative z-20 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 px-4 bg-white border-t border-[#EFE7DD] shadow-[0_-4px_18px_-6px_rgba(45,38,34,0.12)]">
+        <div className="max-w-lg mx-auto grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => setIsPaused((prev) => !prev)}
@@ -1062,6 +1134,7 @@ export function LiveWalkTrackerModal({
           </button>
         </div>
       </footer>
-    </div>
+    </div>,
+    document.body,
   );
 }

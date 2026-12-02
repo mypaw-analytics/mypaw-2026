@@ -328,6 +328,7 @@ export function MapTab({
     if (!container || mapInstanceRef.current) return;
 
     let cancelled = false;
+    let relayoutTimerId: number | null = null;
 
     void (async () => {
       try {
@@ -399,6 +400,12 @@ export function MapTab({
 
         mapInstanceRef.current = map;
 
+        relayoutTimerId = window.setTimeout(() => {
+          if (!cancelled && mapInstanceRef.current) {
+            mapInstanceRef.current.relayout();
+          }
+        }, 300);
+
         // Fetch user's real GPS location
         setGpsLoading(true);
         const gps = await getBrowserGpsCoords(7000, false);
@@ -433,6 +440,9 @@ export function MapTab({
 
     return () => {
       cancelled = true;
+      if (relayoutTimerId !== null) {
+        window.clearTimeout(relayoutTimerId);
+      }
       routeAbortRef.current?.abort();
       routeCasingPolylineRef.current?.setMap(null);
       routePolylineRef.current?.setMap(null);
