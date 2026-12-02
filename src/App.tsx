@@ -3,22 +3,34 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {BellRing, BookOpen, Dog, Home, Map, Trophy, Volume2, VolumeX, X} from 'lucide-react';
+import {
+  BellRing,
+  Calendar,
+  Dog,
+  Home,
+  Map,
+  ShoppingBag,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   initBackHistoryGuard,
   resetHomeBackTimer,
 } from './utils/backHistory';
+import {CareDdayPopupModal} from './components/CareDdayPopupModal';
 import {DogAvatar} from './components/DogAvatar';
 import {DogsTab} from './components/DogsTab';
 import {HomeTab} from './components/HomeTab';
-import {LeagueTab} from './components/LeagueTab';
-import {LogTab} from './components/LogTab';
+import {LogSubTab, LogTab} from './components/LogTab';
 import {MapSubTab, MapTab} from './components/MapTab';
 import {SplashScreen} from './components/SplashScreen';
+import {StoreTab} from './components/StoreTab';
 import {FocusGreetingSignal} from './components/WalkFriendsSection';
 import {
+  DogCareTaskId,
   DogProfile,
   IncomingWalkGreeting,
   MapSpot,
@@ -32,8 +44,10 @@ import {
   WeatherCondition,
   WeatherConditionKind,
 } from './types';
+import {calculateDogAgeInfo, getDogCareMilestoneAlerts} from './utils/dogCare';
 import {
   getTodayDateString,
+  loadCarePopupDismissedSignature,
   loadDebugStreakOffset,
   loadDogs,
   loadFeedPosts,
@@ -42,10 +56,13 @@ import {
   loadMapSpots,
   loadMyWalkPlans,
   loadNickname,
+  loadNotifiedCareAlertKeys,
   loadPushSettings,
   loadSelectedDogId,
   loadSentGreetings,
+  loadStoreFavorites,
   loadWalkGoal,
+  saveCarePopupDismissedSignature,
   saveDebugStreakOffset,
   saveDogs,
   saveFeedPosts,
@@ -54,11 +71,14 @@ import {
   saveMapSpots,
   saveMyWalkPlans,
   saveNickname,
+  saveNotifiedCareAlertKeys,
   savePushSettings,
   saveSelectedDogId,
   saveSentGreetings,
+  saveStoreFavorites,
   saveWalkGoal,
 } from './utils/storage';
+import {StoreFilterCategory} from './utils/storeProducts';
 import {getStreakInfo} from './utils/streak';
 import {detectPreferredWalkTime} from './utils/walkAnalytics';
 import {
@@ -91,11 +111,11 @@ const PAGE_BG_BY_WEATHER: Record<WeatherConditionKind, string> = {
 };
 
 const TABS: {id: TabId; label: string; shortLabel: string; icon: typeof Home}[] = [
-  {id: 'home', label: '홈(날씨·복장)', shortLabel: '홈(날씨·복장)', icon: Home},
-  {id: 'log', label: '산책일지', shortLabel: '산책일지', icon: BookOpen},
+  {id: 'home', label: '홈', shortLabel: '홈', icon: Home},
+  {id: 'log', label: '산책일지', shortLabel: '산책일지', icon: Calendar},
   {id: 'map', label: '산책지도', shortLabel: '산책지도', icon: Map},
-  {id: 'league', label: '리그', shortLabel: '리그', icon: Trophy},
-  {id: 'dogs', label: '내 강아지 프로필', shortLabel: '내 강아지 프로필', icon: Dog},
+  {id: 'store', label: '마포스토어', shortLabel: '마포스토어', icon: ShoppingBag},
+  {id: 'dogs', label: '내 강아지', shortLabel: '내강아지', icon: Dog},
 ];
 
 interface PushBannerMessage {
@@ -128,7 +148,10 @@ export default function App() {
   const [weatherLoading, setWeatherLoading] = useState<boolean>(true);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => loadSoundMuted());
   const [showSplash, setShowSplash] = useState<boolean>(true);
+  const [logSubTab, setLogSubTab] = useState<LogSubTab>('records');
   const [mapSubTab, setMapSubTab] = useState<MapSubTab>('map');
+  const [storeCategory, setStoreCategory] = useState<StoreFilterCategory>('all');
+  const [storeFavorites, setStoreFavorites] = useState<string[]>(() => loadStoreFavorites());
   const [myWalkPlans, setMyWalkPlans] = useState<WalkBuddyPlan[]>(() => loadMyWalkPlans());
   const [sentGreetings, setSentGreetings] = useState<WalkGreeting[]>(() =>
     loadSentGreetings(),
@@ -139,6 +162,10 @@ export default function App() {
   const [focusGreetingSignal, setFocusGreetingSignal] =
     useState<FocusGreetingSignal | null>(null);
   const [exitGuardVisible, setExitGuardVisible] = useState<boolean>(false);
+  const [carePopupDismissedSig, setCarePopupDismissedSig] = useState<string>(() =>
+    loadCarePopupDismissedSignature(),
+  );
+  const [carePopupOpen, setCarePopupOpen] = useState<boolean>(false);
   const greetingTimersRef = useRef<number[]>([]);
   const neighborPickIndexRef = useRef<number>(0);
   const exitToastTimerRef = useRef<number | null>(null);
@@ -153,6 +180,27 @@ export default function App() {
     }
     setExitGuardVisible(false);
     setActiveTab(nextTab);
+  }, []);
+
+  const handleOpenStoreCategory = useCallback(
+    (category: StoreFilterCategory, dogId?: string) => {
+      if (dogId) {
+        setSelectedDogId(dogId);
+      }
+      setStoreCategory(category);
+      navigateToTab('store');
+    },
+    [navigateToTab],
+  );
+
+  const handleToggleStoreFavorite = useCallback((productId: string) => {
+    setStoreFavorites((prev) => {
+      const next = prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId];
+      saveStoreFavorites(next);
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -434,6 +482,95 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [pushSettings, logs, fireWalkNotification]);
 
+  const todayStrForCare = getTodayDateString();
+  const careAlerts = useMemo(
+    () => getDogCareMilestoneAlerts(dogs, todayStrForCare),
+    [dogs, todayStrForCare],
+  );
+  const careAlertsSignature =
+    careAlerts.length > 0
+      ? `${todayStrForCare}|${careAlerts.map((a) => a.alertKey).join(',')}`
+      : '';
+
+  const dispatchCarePushNotification = useCallback((title: string, body: string) => {
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'granted'
+    ) {
+      try {
+        new Notification(title, {body});
+      } catch {
+        // Fallback to in-app banner/popup
+      }
+    }
+    try {
+      const win = window as unknown as {
+        AndroidBridge?: {showNotification?: (t: string, b: string) => void};
+        webkit?: {messageHandlers?: {notification?: {postMessage?: (p: unknown) => void}}};
+      };
+      win.AndroidBridge?.showNotification?.(title, body);
+      win.webkit?.messageHandlers?.notification?.postMessage?.({title, body});
+    } catch {
+      // Optional native bridge not present in standard browser
+    }
+  }, []);
+
+  // Fire D-7 / D-3 / D-1 / D-day push notification & open Home launch popup
+  useEffect(() => {
+    if (showSplash) return;
+
+    if (careAlerts.length === 0) {
+      setCarePopupOpen(false);
+      return;
+    }
+
+    const notifiedKeys = loadNotifiedCareAlertKeys();
+    const newAlerts = careAlerts.filter((a) => !notifiedKeys.includes(a.alertKey));
+    if (newAlerts.length > 0) {
+      saveNotifiedCareAlertKeys([...notifiedKeys, ...newAlerts.map((a) => a.alertKey)]);
+      const primary = newAlerts[0];
+      const pushTitle =
+        newAlerts.length > 1
+          ? `${primary.title} 외 ${newAlerts.length - 1}건`
+          : primary.title;
+      dispatchCarePushNotification(pushTitle, primary.message);
+
+      if (activeTab !== 'home') {
+        setPushBanner({
+          title: pushTitle,
+          body: primary.message,
+          actionLabel: '케어 D-Day 확인',
+          targetTab: 'dogs',
+          tone: 'orange',
+        });
+      }
+    }
+
+    if (
+      activeTab === 'home' &&
+      careAlertsSignature &&
+      carePopupDismissedSig !== careAlertsSignature
+    ) {
+      setCarePopupOpen(true);
+    }
+  }, [
+    showSplash,
+    activeTab,
+    careAlerts,
+    careAlertsSignature,
+    carePopupDismissedSig,
+    dispatchCarePushNotification,
+  ]);
+
+  const handleDismissCarePopup = () => {
+    setCarePopupOpen(false);
+    if (careAlertsSignature) {
+      setCarePopupDismissedSig(careAlertsSignature);
+      saveCarePopupDismissedSignature(careAlertsSignature);
+    }
+  };
+
   const activeDog = dogs.find((d) => d.id === selectedDogId) ?? dogs[0] ?? null;
   const streak = getStreakInfo(logs, debugStreakOffset);
 
@@ -451,24 +588,83 @@ export default function App() {
     setSelectedDogId(newDog.id);
     saveSelectedDogId(newDog.id);
     playBarkSound();
+    const resolvedAge = calculateDogAgeInfo(newDog.birthDate, newDog.ageYears ?? 3).exactAgeYears;
     void reportAnonymousPetProfile({
       breed: newDog.breed,
-      age: newDog.ageYears,
+      age: resolvedAge,
       furLength: newDog.coatLength ?? getDefaultCoatLengthForBreed(newDog.breed),
     });
   };
 
   const handleUpdateDog = (id: string, updates: Omit<DogProfile, 'id' | 'createdAt'>) => {
     setDogs((prev) => {
-      const next = prev.map((d) => (d.id === id ? {...d, ...updates} : d));
+      const next = prev.map((d) =>
+        d.id === id
+          ? {
+              ...d,
+              ...updates,
+              careRecords: updates.careRecords ?? d.careRecords,
+              careCycleOverrides: updates.careCycleOverrides ?? d.careCycleOverrides,
+            }
+          : d,
+      );
       saveDogs(next);
       return next;
     });
+    const resolvedAge = calculateDogAgeInfo(updates.birthDate, updates.ageYears ?? 3).exactAgeYears;
     void reportAnonymousPetProfile({
       breed: updates.breed,
-      age: updates.ageYears,
+      age: resolvedAge,
       furLength: updates.coatLength ?? getDefaultCoatLengthForBreed(updates.breed),
     });
+  };
+
+  const handleCompleteDogCare = (
+    dogId: string,
+    taskId: DogCareTaskId,
+    completedDate: string = getTodayDateString(),
+  ) => {
+    setDogs((prev) => {
+      const next = prev.map((d) =>
+        d.id === dogId
+          ? {
+              ...d,
+              careRecords: {
+                ...(d.careRecords ?? {}),
+                [taskId]: completedDate,
+              },
+            }
+          : d,
+      );
+      saveDogs(next);
+      return next;
+    });
+    playPopSound();
+  };
+
+  const handleUpdateDogCareCycle = (
+    dogId: string,
+    taskId: DogCareTaskId,
+    cycleDays: number | null,
+  ) => {
+    setDogs((prev) => {
+      const next = prev.map((d) => {
+        if (d.id !== dogId) return d;
+        const nextOverrides = {...(d.careCycleOverrides ?? {})};
+        if (cycleDays === null || !Number.isFinite(cycleDays)) {
+          delete nextOverrides[taskId];
+        } else {
+          nextOverrides[taskId] = Math.min(180, Math.max(1, Math.round(cycleDays)));
+        }
+        return {
+          ...d,
+          careCycleOverrides: nextOverrides,
+        };
+      });
+      saveDogs(next);
+      return next;
+    });
+    playPopSound();
   };
 
   const handleDeleteDog = (id: string) => {
@@ -703,7 +899,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigateToTab('log')}
+              onClick={() => {
+                setLogSubTab('records');
+                navigateToTab('log');
+              }}
               className="min-h-[40px] px-4 py-2 rounded-xl bg-[#E87A54] text-white text-xs font-semibold hover:bg-[#D96943] transition-colors whitespace-nowrap shrink-0"
             >
               산책 기록
@@ -747,6 +946,9 @@ export default function App() {
               <DogAvatar
                 name={activeDog.name}
                 size={activeDog.size}
+                breed={activeDog.breed}
+                character={activeDog.character}
+                avatarMode={activeDog.avatarMode}
                 photoUrl={activeDog.photoUrl}
                 dimension="sm"
               />
@@ -838,6 +1040,7 @@ export default function App() {
         {activeTab === 'home' && (
           <HomeTab
             dogs={dogs}
+            selectedDogId={activeDog?.id ?? null}
             logs={logs}
             mapSpots={mapSpots}
             totalStreak={streak.totalStreak}
@@ -848,6 +1051,7 @@ export default function App() {
             weatherLoading={weatherLoading}
             onRefreshWeather={() => void refreshLiveWeather(true)}
             onNavigateToDogs={() => navigateToTab('dogs')}
+            onOpenStoreCategory={handleOpenStoreCategory}
             onAddLog={handleAddLog}
             onAddSpot={handleAddSpot}
           />
@@ -867,6 +1071,9 @@ export default function App() {
             }
             debugStreakOffset={debugStreakOffset}
             nickname={nickname}
+            onUpdateNickname={setNickname}
+            subTab={logSubTab}
+            onChangeSubTab={setLogSubTab}
             onAddLog={handleAddLog}
             onUpdateLog={handleUpdateLog}
             onDeleteLog={handleDeleteLog}
@@ -877,19 +1084,10 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'league' && (
-          <LeagueTab
-            logs={logs}
-            dogs={dogs}
-            streakDays={streak.totalStreak}
-            nickname={nickname}
-            onUpdateNickname={setNickname}
-          />
-        )}
-
         {activeTab === 'map' && (
           <MapTab
             dogs={dogs}
+            selectedDogId={activeDog?.id ?? null}
             spots={mapSpots}
             feedPosts={feedPosts}
             currentTempC={weather.tempC}
@@ -914,14 +1112,32 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'store' && (
+          <StoreTab
+            dogs={dogs}
+            selectedDogId={activeDog?.id ?? null}
+            onSelectDog={setSelectedDogId}
+            weather={weather}
+            activeCategory={storeCategory}
+            onChangeCategory={setStoreCategory}
+            favoriteIds={storeFavorites}
+            onToggleFavorite={handleToggleStoreFavorite}
+          />
+        )}
+
         {activeTab === 'dogs' && (
           <DogsTab
             dogs={dogs}
             selectedDogId={activeDog?.id ?? null}
+            logs={logs}
+            weather={weather}
             onSelectDog={setSelectedDogId}
             onAddDog={handleAddDog}
             onUpdateDog={handleUpdateDog}
             onDeleteDog={handleDeleteDog}
+            onCompleteDogCare={handleCompleteDogCare}
+            onUpdateDogCareCycle={handleUpdateDogCareCycle}
+            onOpenStoreCategory={handleOpenStoreCategory}
           />
         )}
       </main>
@@ -964,6 +1180,18 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Home Screen Launch D-7 / D-3 / D-1 / D-day Care Reminder Popup */}
+      <CareDdayPopupModal
+        isOpen={!showSplash && activeTab === 'home' && carePopupOpen}
+        alerts={careAlerts}
+        onClose={handleDismissCarePopup}
+        onCompleteCare={(dogId, taskId) => handleCompleteDogCare(dogId, taskId)}
+        onGoToCareTab={() => {
+          handleDismissCarePopup();
+          navigateToTab('dogs');
+        }}
+      />
 
       {/* Android Double-Back Exit Confirmation Toast (2s) */}
       <AnimatePresence>

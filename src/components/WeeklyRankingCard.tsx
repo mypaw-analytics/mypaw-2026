@@ -196,6 +196,10 @@ export function WeeklyRankingCard({
               <RankBadge rank={entry.rank} />
               <DogAvatar
                 name={entry.nickname}
+                size={entry.dogSize}
+                breed={entry.dogBreed}
+                character={entry.dogCharacter}
+                avatarMode={entry.dogAvatarMode}
                 photoUrl={entry.avatarUrl}
                 dimension="sm"
               />

@@ -1,4 +1,4 @@
-import {DogProfile, WalkLog} from '../types';
+import {DogAvatarMode, DogCharacterConfig, DogProfile, DogSize, WalkLog} from '../types';
 import {formatLocalDate} from './storage';
 
 export interface ScoreBreakdown {
@@ -19,6 +19,10 @@ export interface WeeklyRankEntry {
   nickname: string;
   dogLabel: string;
   avatarUrl?: string;
+  dogBreed?: string;
+  dogSize?: DogSize;
+  dogCharacter?: DogCharacterConfig;
+  dogAvatarMode?: DogAvatarMode;
   walkCount: number;
   totalMinutes: number;
   totalDistanceKm: number;
@@ -149,6 +153,10 @@ export function buildWeeklyLeaderboard(
       nickname: myNickname.trim() || '우리집 견주',
       dogLabel,
       avatarUrl: dogs[0]?.photoUrl,
+      dogBreed: dogs[0]?.breed,
+      dogSize: dogs[0]?.size,
+      dogCharacter: dogs[0]?.character,
+      dogAvatarMode: dogs[0]?.avatarMode,
       walkCount: myBreakdown.walkCount,
       totalMinutes: myBreakdown.totalMinutes,
       totalDistanceKm: myBreakdown.totalDistanceKm,

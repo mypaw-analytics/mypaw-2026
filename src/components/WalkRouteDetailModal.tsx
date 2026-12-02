@@ -596,6 +596,9 @@ export function WalkRouteDetailModal({
                     <DogAvatar
                       name={dog.name}
                       size={dog.size}
+                      breed={dog.breed}
+                      character={dog.character}
+                      avatarMode={dog.avatarMode}
                       photoUrl={dog.photoUrl}
                       dimension="sm"
                     />

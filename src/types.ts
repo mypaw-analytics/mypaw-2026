@@ -1,8 +1,57 @@
-export type TabId = 'home' | 'log' | 'league' | 'map' | 'dogs';
+export type TabId = 'home' | 'log' | 'map' | 'store' | 'dogs';
 
 export type DogSize = '소형견' | '중형견' | '대형견';
 
-export type CoatLength = '단모' | '중모' | '장모';
+export type CoatLength = '단모' | '중모' | '장모' | '이중모' | '곱슬모';
+
+export type DogCareTaskId = 'bath' | 'hygiene' | 'full_grooming';
+
+export type DogEarStyle =
+  | 'fluffy_round'
+  | 'soft_floppy'
+  | 'pointy_triangle'
+  | 'long_droopy';
+
+export type DogFurColor =
+  | 'white'
+  | 'cream'
+  | 'apricot'
+  | 'choco'
+  | 'black_tan'
+  | 'gray';
+
+export type DogExpression =
+  | 'bright'
+  | 'blep'
+  | 'happy_smile'
+  | 'blush'
+  | 'eye_patch';
+
+export type DogAccessory =
+  | 'none'
+  | 'red_scarf'
+  | 'chick_hat'
+  | 'pink_ribbon'
+  | 'sunglasses'
+  | 'gold_crown';
+
+export type DogBgTheme =
+  | 'mint'
+  | 'lemon'
+  | 'peach'
+  | 'lavender'
+  | 'skyblue'
+  | 'warmgray';
+
+export interface DogCharacterConfig {
+  earStyle: DogEarStyle;
+  furColor: DogFurColor;
+  expression: DogExpression;
+  accessory: DogAccessory;
+  bgTheme: DogBgTheme;
+}
+
+export type DogAvatarMode = 'character' | 'photo';
 
 export interface DogProfile {
   id: string;
@@ -11,8 +60,14 @@ export interface DogProfile {
   breed: string;
   coatLength?: CoatLength;
   weightKg: number;
-  ageYears?: number;
-  photoUrl?: string; // base64 data URL or asset path; undefined means default dog icon
+  birthDate?: string; // YYYY-MM-DD
+  ageYears?: number; // Computed from birthDate (kept for compatibility)
+  isNeutered?: boolean; // Optional neutering status for DER calculation
+  careRecords?: Partial<Record<DogCareTaskId, string>>; // Last completed YYYY-MM-DD per care item
+  careCycleOverrides?: Partial<Record<DogCareTaskId, number>>; // Custom cycle days per care item
+  character?: DogCharacterConfig;
+  avatarMode?: DogAvatarMode;
+  photoUrl?: string; // base64 data URL or asset path; undefined means vector character
   createdAt: string;
 }
 

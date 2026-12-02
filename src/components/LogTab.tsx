@@ -37,6 +37,7 @@ import {useBackHandler} from '../utils/backHistory';
 import {getStreakInfo} from '../utils/streak';
 import {BadgesCard} from './BadgesCard';
 import {DogAvatar} from './DogAvatar';
+import {LeagueTab} from './LeagueTab';
 import {
   LiveWalkSavePayload,
   LiveWalkTrackerModal,
@@ -50,6 +51,8 @@ import {WalkGoalCard} from './WalkGoalCard';
 import {WalkRouteDetailModal} from './WalkRouteDetailModal';
 import {WeeklyReportCard} from './WeeklyReportCard';
 
+export type LogSubTab = 'records' | 'league';
+
 interface LogTabProps {
   dogs: DogProfile[];
   logs: WalkLog[];
@@ -61,6 +64,9 @@ interface LogTabProps {
   onTriggerTestNotification: (targetTime: string, timeWindowLabel: string) => void;
   debugStreakOffset: number;
   nickname: string;
+  onUpdateNickname: (next: string) => void;
+  subTab?: LogSubTab;
+  onChangeSubTab?: (tab: LogSubTab) => void;
   onAddLog: (log: Omit<WalkLog, 'id' | 'createdAt'>) => void;
   onUpdateLog: (id: string, updates: Partial<WalkLog>) => void;
   onDeleteLog: (id: string) => void;
@@ -95,6 +101,9 @@ export function LogTab({
   onTriggerTestNotification,
   debugStreakOffset,
   nickname,
+  onUpdateNickname,
+  subTab,
+  onChangeSubTab,
   onAddLog,
   onUpdateLog,
   onDeleteLog,
@@ -103,6 +112,15 @@ export function LogTab({
   onIncrementDebugStreak,
   onResetDebugStreak,
 }: LogTabProps) {
+  const [internalSubTab, setInternalSubTab] = useState<LogSubTab>('records');
+  const activeSubTab = subTab ?? internalSubTab;
+  const handleSelectSubTab = (next: LogSubTab) => {
+    if (onChangeSubTab) {
+      onChangeSubTab(next);
+    } else {
+      setInternalSubTab(next);
+    }
+  };
   const [showForm, setShowForm] = useState(false);
   const [date, setDate] = useState(getTodayDateString());
   const [walkTime, setWalkTime] = useState(getCurrentTimeString());
@@ -318,12 +336,58 @@ export function LogTab({
   const celebration = getCelebrationContent();
 
   return (
-    <div className="space-y-6">
-      {/* Live GPS Walk Tracker Launch Banner */}
-      <section
-        aria-label="실시간 GPS 산책 시작"
-        className="rounded-3xl border border-[#F0CFAF] bg-gradient-to-r from-[#FFF4EA] via-[#FFF9F3] to-[#EEF7F0] p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    <div className="space-y-5">
+      {/* Segmented Pill Sub-Tabs: [📅 나의 산책 기록] / [🏆 산책 리그] */}
+      <div
+        role="tablist"
+        aria-label="산책일지 및 산책 리그 전환"
+        className="grid grid-cols-2 p-1.5 bg-[#EFE7DD]/85 rounded-2xl border border-[#E6DACB]/60"
       >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'records'}
+          onClick={() => handleSelectSubTab('records')}
+          className={`min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
+            activeSubTab === 'records'
+              ? 'bg-white text-[#2D2622] shadow-sm'
+              : 'text-[#6B6058] hover:text-[#2D2622]'
+          }`}
+        >
+          <span aria-hidden="true">📅</span>
+          <span>나의 산책 기록</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'league'}
+          onClick={() => handleSelectSubTab('league')}
+          className={`min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap flex items-center justify-center gap-1.5 ${
+            activeSubTab === 'league'
+              ? 'bg-white text-[#2D2622] shadow-sm'
+              : 'text-[#6B6058] hover:text-[#2D2622]'
+          }`}
+        >
+          <span aria-hidden="true">🏆</span>
+          <span>산책 리그</span>
+        </button>
+      </div>
+
+      {activeSubTab === 'league' ? (
+        <LeagueTab
+          logs={logs}
+          dogs={dogs}
+          streakDays={streak.totalStreak}
+          nickname={nickname}
+          onUpdateNickname={onUpdateNickname}
+        />
+      ) : (
+        <div className="space-y-6">
+          {/* Live GPS Walk Tracker Launch Banner */}
+          <section
+            aria-label="실시간 GPS 산책 시작"
+            className="rounded-3xl border border-[#F0CFAF] bg-gradient-to-r from-[#FFF4EA] via-[#FFF9F3] to-[#EEF7F0] p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
         <div className="space-y-1 min-w-0">
           <p className="text-xs font-semibold text-[#B9522F]">
             실시간 GPS 경로 · 주변 스팟 경유 안내
@@ -839,6 +903,9 @@ export function LogTab({
                             <DogAvatar
                               name={dog.name}
                               size={dog.size}
+                              breed={dog.breed}
+                              character={dog.character}
+                              avatarMode={dog.avatarMode}
                               photoUrl={dog.photoUrl}
                               dimension="sm"
                             />
@@ -1002,6 +1069,8 @@ export function LogTab({
           </section>
         </div>
       </div>
+        </div>
+      )}
 
       {/* Route Map Detail Modal */}
       <WalkRouteDetailModal

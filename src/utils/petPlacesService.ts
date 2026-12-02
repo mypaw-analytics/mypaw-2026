@@ -1,5 +1,141 @@
 export type SpotCategory = 'park' | 'cafe' | 'restaurant' | 'vet';
 
+export type SpotDetailFilterId =
+  | 'small_dog'
+  | 'large_dog'
+  | 'indoor'
+  | 'outdoor_terrace'
+  | 'leash_only'
+  | 'off_leash'
+  | 'parking'
+  | 'open_24h'
+  | 'emergency'
+  | 'exotic_pet';
+
+export interface SpotDetailFilterOption {
+  id: SpotDetailFilterId;
+  group: '크기' | '공간' | '입장·놀이' | '편의·운영';
+  emoji: string;
+  label: string;
+  shortBadgeLabel: string;
+  featureTag: string;
+  badgeTone: 'peach' | 'mint' | 'sky' | 'amber' | 'lavender';
+}
+
+export const SPOT_DETAIL_FILTERS: SpotDetailFilterOption[] = [
+  {
+    id: 'small_dog',
+    group: '크기',
+    emoji: '🐕',
+    label: '소형견',
+    shortBadgeLabel: '소형견 OK',
+    featureTag: '#소형견환영',
+    badgeTone: 'peach',
+  },
+  {
+    id: 'large_dog',
+    group: '크기',
+    emoji: '🐕‍🦺',
+    label: '중·대형견 가능',
+    shortBadgeLabel: '대형견 OK',
+    featureTag: '#중대형견환영',
+    badgeTone: 'amber',
+  },
+  {
+    id: 'indoor',
+    group: '공간',
+    emoji: '🏠',
+    label: '실내 동반',
+    shortBadgeLabel: '실내 가능',
+    featureTag: '#실내동반',
+    badgeTone: 'sky',
+  },
+  {
+    id: 'outdoor_terrace',
+    group: '공간',
+    emoji: '☀️',
+    label: '야외·테라스',
+    shortBadgeLabel: '야외·테라스',
+    featureTag: '#야외테라스',
+    badgeTone: 'amber',
+  },
+  {
+    id: 'leash_only',
+    group: '입장·놀이',
+    emoji: '🎒',
+    label: '개모차/가방 불필요',
+    shortBadgeLabel: '목줄만 입장',
+    featureTag: '#목줄입장',
+    badgeTone: 'mint',
+  },
+  {
+    id: 'off_leash',
+    group: '입장·놀이',
+    emoji: '🏃',
+    label: '오프리쉬(운동장)',
+    shortBadgeLabel: '오프리쉬',
+    featureTag: '#오프리쉬운동장',
+    badgeTone: 'mint',
+  },
+  {
+    id: 'open_24h',
+    group: '편의·운영',
+    emoji: '🌙',
+    label: '24시간 운영',
+    shortBadgeLabel: '24시간 운영',
+    featureTag: '#24시간운영',
+    badgeTone: 'sky',
+  },
+  {
+    id: 'emergency',
+    group: '편의·운영',
+    emoji: '🚑',
+    label: '응급진료',
+    shortBadgeLabel: '응급진료',
+    featureTag: '#응급진료',
+    badgeTone: 'peach',
+  },
+  {
+    id: 'exotic_pet',
+    group: '편의·운영',
+    emoji: '🩺',
+    label: '특수동물 가능',
+    shortBadgeLabel: '특수동물 OK',
+    featureTag: '#특수동물진료',
+    badgeTone: 'lavender',
+  },
+  {
+    id: 'parking',
+    group: '편의·운영',
+    emoji: '🚗',
+    label: '주차 가능',
+    shortBadgeLabel: '주차 가능',
+    featureTag: '#주차가능',
+    badgeTone: 'lavender',
+  },
+];
+
+export const CATEGORY_DETAIL_FILTERS: Record<SpotCategory, SpotDetailFilterId[]> = {
+  park: [],
+  cafe: ['small_dog', 'large_dog', 'indoor', 'outdoor_terrace', 'off_leash', 'parking'],
+  restaurant: ['small_dog', 'large_dog', 'indoor', 'outdoor_terrace', 'leash_only', 'parking'],
+  vet: ['open_24h', 'emergency', 'exotic_pet', 'parking'],
+};
+
+export function getFiltersForCategory(category: SpotCategory): SpotDetailFilterOption[] {
+  const allowedIds = CATEGORY_DETAIL_FILTERS[category];
+  return allowedIds
+    .map((id) => SPOT_DETAIL_FILTERS.find((opt) => opt.id === id))
+    .filter((opt): opt is SpotDetailFilterOption => Boolean(opt));
+}
+
+export interface PlaceConditionBadge {
+  id: SpotDetailFilterId;
+  emoji: string;
+  label: string;
+  tone: 'peach' | 'mint' | 'sky' | 'amber' | 'lavender';
+}
+
 export interface DiscoveredPlace {
   id: string;
   category: SpotCategory;
@@ -14,10 +150,14 @@ export interface DiscoveredPlace {
   distanceMeters: number;
   distanceLabel: string;
   isExplicitPetTag: boolean;
+  conditionBadges: PlaceConditionBadge[];
+  featureTags: string[];
+  matchedFilterCount: number;
 }
 
 export interface CategoryPlacesResult {
   places: DiscoveredPlace[];
+  searchKeyword?: string;
   error?: string;
 }
 
@@ -420,99 +560,396 @@ export function loadKakaoMapsSdk(): Promise<KakaoMapsNamespace> {
   return sdkLoadPromise;
 }
 
+interface SmartQueryPlan {
+  keyword: string;
+  targetFilters: SpotDetailFilterId[];
+}
+
+function buildSmartSearchPlans(
+  category: SpotCategory,
+  filters: SpotDetailFilterId[],
+): SmartQueryPlan[] {
+  const base = KAKAO_CATEGORY_KEYWORDS[category];
+  const allowedFilters = filters.filter((id) =>
+    CATEGORY_DETAIL_FILTERS[category].includes(id),
+  );
+  if (allowedFilters.length === 0) {
+    return [{keyword: base, targetFilters: []}];
+  }
+
+  const plans: SmartQueryPlan[] = [];
+  const pushUnique = (keyword: string, targetFilters: SpotDetailFilterId[]) => {
+    const clean = keyword.trim();
+    if (!clean) return;
+    if (!plans.some((p) => p.keyword === clean)) {
+      plans.push({keyword: clean, targetFilters});
+    }
+  };
+
+  const has = (id: SpotDetailFilterId) => allowedFilters.includes(id);
+
+  // 1. High-specificity combinations
+  if (category === 'vet') {
+    if (has('open_24h') && has('emergency')) {
+      pushUnique('24시 응급 동물병원', ['open_24h', 'emergency']);
+    }
+    if (has('open_24h')) {
+      pushUnique('24시 동물병원', ['open_24h']);
+    }
+    if (has('emergency')) {
+      pushUnique('응급 동물병원', ['emergency']);
+    }
+    if (has('exotic_pet')) {
+      pushUnique('특수동물 병원', ['exotic_pet']);
+    }
+    if (has('parking')) {
+      pushUnique('동물병원 주차', ['parking']);
+    }
+  } else {
+    if (has('off_leash')) {
+      pushUnique('애견운동장', ['off_leash']);
+    }
+
+    if (has('large_dog')) {
+      if (category === 'cafe') {
+        pushUnique('대형견 동반 카페', ['large_dog']);
+      } else if (category === 'restaurant') {
+        pushUnique('대형견 동반 식당', ['large_dog']);
+      }
+    }
+
+    if (has('outdoor_terrace')) {
+      if (category === 'cafe') {
+        pushUnique('테라스 애견동반 카페', ['outdoor_terrace']);
+      } else if (category === 'restaurant') {
+        pushUnique('테라스 애견동반 식당', ['outdoor_terrace']);
+      }
+    }
+
+    if (has('indoor')) {
+      if (category === 'cafe') {
+        pushUnique('실내 애견동반 카페', ['indoor']);
+      } else if (category === 'restaurant') {
+        pushUnique('실내 애견동반 식당', ['indoor']);
+      }
+    }
+
+    if (has('small_dog')) {
+      if (category === 'cafe') {
+        pushUnique('소형견 애견카페', ['small_dog']);
+      } else if (category === 'restaurant') {
+        pushUnique('소형견 동반 식당', ['small_dog']);
+      }
+    }
+
+    if (has('leash_only')) {
+      pushUnique(`${base}`, ['leash_only']);
+    }
+
+    if (has('parking')) {
+      pushUnique(`${base} 주차`, ['parking']);
+    }
+  }
+
+  // Always keep a fallback base category query at the end in case strict smart query returns few results
+  pushUnique(base, []);
+
+  // Limit to at most 2 smart queries + 1 fallback candidate
+  return plans.slice(0, 3);
+}
+
+export function getSmartSearchDisplayKeyword(
+  category: SpotCategory,
+  filters: SpotDetailFilterId[],
+): string {
+  const plans = buildSmartSearchPlans(category, filters);
+  return plans[0]?.keyword ?? KAKAO_CATEGORY_KEYWORDS[category];
+}
+
+const PARK_DISPLAY_BADGE_IDS: SpotDetailFilterId[] = [
+  'outdoor_terrace',
+  'leash_only',
+  'small_dog',
+  'large_dog',
+  'off_leash',
+  'parking',
+];
+
+function inferPlaceConditionMeta(
+  item: KakaoKeywordPlaceResult,
+  category: SpotCategory,
+  selectedFilters: SpotDetailFilterId[],
+  matchedQueryFilters: Set<SpotDetailFilterId>,
+): {
+  conditionBadges: PlaceConditionBadge[];
+  featureTags: string[];
+  matchedFilterCount: number;
+} {
+  const rawText = `${item.place_name} ${item.category_name} ${item.road_address_name} ${item.address_name}`.toLowerCase();
+  const detectedIds = new Set<SpotDetailFilterId>();
+  const allowedCategoryIds =
+    CATEGORY_DETAIL_FILTERS[category].length > 0
+      ? CATEGORY_DETAIL_FILTERS[category]
+      : PARK_DISPLAY_BADGE_IDS;
+
+  // 1. Direct text signals from Kakao place metadata
+  if (/24시|24h|야간/.test(rawText)) {
+    detectedIds.add('open_24h');
+  }
+  if (/응급|야간진료|당직|24시/.test(rawText)) {
+    detectedIds.add('emergency');
+  }
+  if (/특수동물|소동물|조류|파충류|토끼|고슴도치|햄스터|앵무새|이그조틱/.test(rawText)) {
+    detectedIds.add('exotic_pet');
+  }
+  if (/운동장|놀이터|파크|펫파크|잔디|오프리쉬/.test(rawText)) {
+    detectedIds.add('off_leash');
+  }
+  if (/테라스|루프탑|야외|가든|정원|마당|데크|한강|천변/.test(rawText)) {
+    detectedIds.add('outdoor_terrace');
+  }
+  if (/대형견/.test(rawText)) {
+    detectedIds.add('large_dog');
+  }
+  if (/소형견/.test(rawText)) {
+    detectedIds.add('small_dog');
+  }
+  if (/주차|파킹|타워|몰|스퀘어|백화점|마트|공원/.test(rawText)) {
+    detectedIds.add('parking');
+  }
+
+  // 2. Category-natural defaults
+  if (category === 'cafe' || category === 'restaurant') {
+    detectedIds.add('indoor');
+    detectedIds.add('small_dog');
+  }
+  if (category === 'park') {
+    detectedIds.add('outdoor_terrace');
+    detectedIds.add('leash_only');
+    detectedIds.add('small_dog');
+    detectedIds.add('large_dog');
+  }
+
+  // 3. Signals inherited from which smart Kakao query surfaced this place
+  matchedQueryFilters.forEach((filterId) => {
+    detectedIds.add(filterId);
+  });
+
+  // Order badges: user-selected active filters first, then remaining detected attributes (scoped to category)
+  const orderedIds: SpotDetailFilterId[] = [];
+  selectedFilters.forEach((fId) => {
+    if (
+      allowedCategoryIds.includes(fId) &&
+      detectedIds.has(fId) &&
+      !orderedIds.includes(fId)
+    ) {
+      orderedIds.push(fId);
+    }
+  });
+  allowedCategoryIds.forEach((optId) => {
+    if (detectedIds.has(optId) && !orderedIds.includes(optId)) {
+      orderedIds.push(optId);
+    }
+  });
+
+  const conditionBadges: PlaceConditionBadge[] = orderedIds.slice(0, 5).map((id) => {
+    const meta = SPOT_DETAIL_FILTERS.find((f) => f.id === id)!;
+    return {
+      id: meta.id,
+      emoji: meta.emoji,
+      label: meta.shortBadgeLabel,
+      tone: meta.badgeTone,
+    };
+  });
+
+  const featureTags = orderedIds.slice(0, 4).map((id) => {
+    const meta = SPOT_DETAIL_FILTERS.find((f) => f.id === id)!;
+    return meta.featureTag;
+  });
+
+  const matchedFilterCount = selectedFilters.filter(
+    (id) => allowedCategoryIds.includes(id) && detectedIds.has(id),
+  ).length;
+
+  return {
+    conditionBadges,
+    featureTags,
+    matchedFilterCount,
+  };
+}
+
 export async function searchKakaoPlacesByCategory(
   category: SpotCategory,
   centerLat: number,
   centerLng: number,
   userLat: number,
   userLng: number,
+  filters: SpotDetailFilterId[] = [],
 ): Promise<CategoryPlacesResult> {
   try {
     const kakaoMaps = await loadKakaoMapsSdk();
     const ps = new kakaoMaps.services.Places();
-    const keyword = KAKAO_CATEGORY_KEYWORDS[category];
     const centerLatLng = new kakaoMaps.LatLng(centerLat, centerLng);
+    const plans = buildSmartSearchPlans(category, filters);
+    const primaryKeyword = plans[0]?.keyword ?? KAKAO_CATEGORY_KEYWORDS[category];
 
-    return await new Promise<CategoryPlacesResult>((resolve) => {
-      ps.keywordSearch(
-        keyword,
-        (data, status) => {
-          if (status === kakaoMaps.services.Status.OK) {
-            const places: DiscoveredPlace[] = data
-              .slice(0, 15)
-              .map((item) => {
-                const lat = Number(item.y);
-                const lng = Number(item.x);
-                const centerUserGap = haversineMeters(
-                  centerLat,
-                  centerLng,
-                  userLat,
-                  userLng,
-                );
-                const parsedApiDistance = Number(item.distance);
-                const distanceMeters =
-                  centerUserGap < 40 &&
-                  Number.isFinite(parsedApiDistance) &&
-                  parsedApiDistance > 0
-                    ? Math.round(parsedApiDistance)
-                    : haversineMeters(userLat, userLng, lat, lng);
+    const runSingleKeywordSearch = (
+      keyword: string,
+    ): Promise<{items: KakaoKeywordPlaceResult[]; failed: boolean}> =>
+      new Promise((resolve) => {
+        ps.keywordSearch(
+          keyword,
+          (data, status) => {
+            if (status === kakaoMaps.services.Status.OK) {
+              resolve({items: data.slice(0, 15), failed: false});
+              return;
+            }
+            if (status === kakaoMaps.services.Status.ZERO_RESULT) {
+              resolve({items: [], failed: false});
+              return;
+            }
+            resolve({items: [], failed: true});
+          },
+          {
+            location: centerLatLng,
+            radius: 3000,
+            size: 15,
+            sort: kakaoMaps.services.SortBy.DISTANCE,
+          },
+        );
+      });
 
-                const isExplicitPetTag =
-                  category === 'cafe' ||
-                  category === 'restaurant' ||
-                  item.place_name.includes('애견') ||
-                  item.place_name.includes('반려견');
+    // Execute primary smart query (and 2nd smart query in parallel if multiple filters exist)
+    const primaryPlans =
+      filters.length === 0
+        ? [plans[0]]
+        : plans.filter((p) => p.targetFilters.length > 0).slice(0, 2);
 
-                const categoryParts = (item.category_name ?? '')
-                  .split('>')
-                  .map((s) => s.trim())
-                  .filter(Boolean);
-                const lastCategoryLabel =
-                  categoryParts[categoryParts.length - 1] ||
-                  CATEGORY_BADGE_LABELS[category];
+    const primaryResponses = await Promise.all(
+      primaryPlans.map((plan) =>
+        runSingleKeywordSearch(plan.keyword).then((res) => ({
+          plan,
+          ...res,
+        })),
+      ),
+    );
 
-                return {
-                  id: `kakao-${category}-${item.id}`,
-                  category,
-                  name: item.place_name,
-                  categoryLabel: lastCategoryLabel,
-                  roadAddress: item.road_address_name?.trim() || undefined,
-                  address: item.address_name?.trim() || undefined,
-                  phone: item.phone?.trim() || undefined,
-                  placeUrl:
-                    item.place_url?.trim() ||
-                    `https://map.kakao.com/link/map/${encodeURIComponent(item.place_name)},${lat},${lng}`,
-                  lat,
-                  lng,
-                  distanceMeters,
-                  distanceLabel: formatDistanceLabel(distanceMeters),
-                  isExplicitPetTag,
-                };
-              })
-              .sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const mergedById = new Map<
+      string,
+      {item: KakaoKeywordPlaceResult; matchedFilters: Set<SpotDetailFilterId>}
+    >();
 
-            resolve({places});
-            return;
-          }
+    let anyFailed = primaryResponses.some((r) => r.failed);
 
-          if (status === kakaoMaps.services.Status.ZERO_RESULT) {
-            resolve({places: []});
-            return;
-          }
-
-          resolve({
-            places: [],
-            error: '카카오맵에서 주변 장소 정보를 가져오지 못했어요. 다시 시도해주세요.',
+    primaryResponses.forEach(({plan, items}) => {
+      items.forEach((item) => {
+        const existing = mergedById.get(item.id);
+        if (existing) {
+          plan.targetFilters.forEach((f) => existing.matchedFilters.add(f));
+        } else {
+          mergedById.set(item.id, {
+            item,
+            matchedFilters: new Set(plan.targetFilters),
           });
-        },
-        {
-          location: centerLatLng,
-          radius: 3000,
-          size: 15,
-          sort: kakaoMaps.services.SortBy.DISTANCE,
-        },
-      );
+        }
+      });
     });
+
+    // Fallback to general category keyword if smart queries returned fewer than 3 places
+    const fallbackPlan = plans.find((p) => p.targetFilters.length === 0);
+    if (mergedById.size < 3 && fallbackPlan) {
+      const fallbackRes = await runSingleKeywordSearch(fallbackPlan.keyword);
+      if (fallbackRes.failed) {
+        anyFailed = true;
+      } else {
+        fallbackRes.items.forEach((item) => {
+          if (!mergedById.has(item.id)) {
+            mergedById.set(item.id, {
+              item,
+              matchedFilters: new Set(),
+            });
+          }
+        });
+      }
+    }
+
+    if (mergedById.size === 0 && anyFailed) {
+      return {
+        places: [],
+        searchKeyword: primaryKeyword,
+        error: '카카오맵에서 주변 장소 정보를 가져오지 못했어요. 다시 시도해주세요.',
+      };
+    }
+
+    const centerUserGap = haversineMeters(
+      centerLat,
+      centerLng,
+      userLat,
+      userLng,
+    );
+
+    const places: DiscoveredPlace[] = Array.from(mergedById.values())
+      .map(({item, matchedFilters}) => {
+        const lat = Number(item.y);
+        const lng = Number(item.x);
+        const parsedApiDistance = Number(item.distance);
+        const distanceMeters =
+          centerUserGap < 40 &&
+          Number.isFinite(parsedApiDistance) &&
+          parsedApiDistance > 0
+            ? Math.round(parsedApiDistance)
+            : haversineMeters(userLat, userLng, lat, lng);
+
+        const isExplicitPetTag =
+          category === 'cafe' ||
+          category === 'restaurant' ||
+          item.place_name.includes('애견') ||
+          item.place_name.includes('반려견');
+
+        const categoryParts = (item.category_name ?? '')
+          .split('>')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const lastCategoryLabel =
+          categoryParts[categoryParts.length - 1] ||
+          CATEGORY_BADGE_LABELS[category];
+
+        const {conditionBadges, featureTags, matchedFilterCount} =
+          inferPlaceConditionMeta(item, category, filters, matchedFilters);
+
+        return {
+          id: `kakao-${category}-${item.id}`,
+          category,
+          name: item.place_name,
+          categoryLabel: lastCategoryLabel,
+          roadAddress: item.road_address_name?.trim() || undefined,
+          address: item.address_name?.trim() || undefined,
+          phone: item.phone?.trim() || undefined,
+          placeUrl:
+            item.place_url?.trim() ||
+            `https://map.kakao.com/link/map/${encodeURIComponent(item.place_name)},${lat},${lng}`,
+          lat,
+          lng,
+          distanceMeters,
+          distanceLabel: formatDistanceLabel(distanceMeters),
+          isExplicitPetTag,
+          conditionBadges,
+          featureTags,
+          matchedFilterCount,
+        };
+      })
+      .sort((a, b) => {
+        if (filters.length > 0 && b.matchedFilterCount !== a.matchedFilterCount) {
+          return b.matchedFilterCount - a.matchedFilterCount;
+        }
+        return a.distanceMeters - b.distanceMeters;
+      })
+      .slice(0, 15);
+
+    return {
+      places,
+      searchKeyword: primaryKeyword,
+    };
   } catch (err) {
     return {
       places: [],
@@ -523,3 +960,237 @@ export async function searchKakaoPlacesByCategory(
     };
   }
 }
+
+export interface NearbyWalkSpotsResult {
+  liveSpots: DiscoveredPlace[];
+  fallbackSpots: DiscoveredPlace[];
+}
+
+export function buildFallbackWalkSpots(
+  centerLat: number,
+  centerLng: number,
+): DiscoveredPlace[] {
+  const isNearSeoulCityHall =
+    haversineMeters(centerLat, centerLng, 37.5665, 126.978) < 5000;
+
+  const templates = isNearSeoulCityHall
+    ? [
+        {
+          id: 'fallback-seoul-plaza',
+          name: '서울광장 잔디마당',
+          categoryLabel: '도시근린공원',
+          lat: 37.5657,
+          lng: 126.9779,
+          address: '서울 중구 을지로 12',
+          tags: ['#짧은순환코스', '#평탄한길'],
+        },
+        {
+          id: 'fallback-cheonggyecheon',
+          name: '청계천 수변 산책로',
+          categoryLabel: '수변산책로',
+          lat: 37.5691,
+          lng: 126.9787,
+          address: '서울 종로구 서린동 청계천로',
+          tags: ['#수변산책길', '#넓은산책로'],
+        },
+        {
+          id: 'fallback-jeongdong-park',
+          name: '정동공원 · 덕수궁 돌담길',
+          categoryLabel: '힐링산책로',
+          lat: 37.5659,
+          lng: 126.9729,
+          address: '서울 중구 정동길',
+          tags: ['#그늘많음', '#평탄한보행로'],
+        },
+      ]
+    : [
+        {
+          id: 'fallback-local-park',
+          name: '우리 동네 근린공원',
+          categoryLabel: '근린공원',
+          lat: centerLat + 0.0034,
+          lng: centerLng + 0.0026,
+          address: '현재 위치 반경 450m 인근 공원',
+          tags: ['#짧은순환코스', '#평탄한흙길'],
+        },
+        {
+          id: 'fallback-local-stream',
+          name: '동네 수변·천변 산책로',
+          categoryLabel: '수변산책로',
+          lat: centerLat - 0.0052,
+          lng: centerLng + 0.0068,
+          address: '현재 위치 반경 900m 인근 산책길',
+          tags: ['#수변데크길', '#에너지발산'],
+        },
+        {
+          id: 'fallback-local-forest',
+          name: '숲그늘 힐링 둘레길',
+          categoryLabel: '숲길산책로',
+          lat: centerLat + 0.0048,
+          lng: centerLng - 0.0054,
+          address: '현재 위치 반경 700m 인근 녹지',
+          tags: ['#그늘많음', '#관절부담적음'],
+        },
+      ];
+
+  return templates.map((tpl) => {
+    const distanceMeters = Math.max(
+      120,
+      haversineMeters(centerLat, centerLng, tpl.lat, tpl.lng),
+    );
+    return {
+      id: tpl.id,
+      category: 'park',
+      name: tpl.name,
+      categoryLabel: tpl.categoryLabel,
+      roadAddress: tpl.address,
+      address: tpl.address,
+      placeUrl: `https://map.kakao.com/link/map/${encodeURIComponent(tpl.name)},${tpl.lat},${tpl.lng}`,
+      lat: tpl.lat,
+      lng: tpl.lng,
+      distanceMeters,
+      distanceLabel: formatDistanceLabel(distanceMeters),
+      isExplicitPetTag: false,
+      conditionBadges: [],
+      featureTags: tpl.tags,
+      matchedFilterCount: 0,
+    };
+  });
+}
+
+function isOutdoorWalkCandidate(item: KakaoKeywordPlaceResult): boolean {
+  const name = item.place_name.trim();
+  const cat = item.category_name.trim();
+  const combined = `${name} ${cat}`;
+
+  // Exclude auxiliary structures or commercial indoor shops unrelated to walking paths
+  if (
+    /주차장|화장실|매표소|관리사무소|안내소|버스정류장|지하철|역\b|부동산|편의점|약국|병원|의원|치과|주유소|세차장|모텔|호텔|아파트|빌딩|오피스텔/.test(
+      name,
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    /음식점|카페|커피|베이커리|마트|쇼핑|숙박|의료|가정,생활/.test(cat) &&
+    !/공원|산책|둘레길|수변|생태|숲|정원|광장|천|강변/.test(name)
+  ) {
+    return false;
+  }
+
+  return /공원|산책|둘레길|천|강변|수변|호수|숲|정원|광장|놀이터|유원지|생태|녹지|해변|가로수|길/.test(
+    combined,
+  );
+}
+
+export async function searchNearbyWalkSpots(
+  lat: number,
+  lng: number,
+): Promise<NearbyWalkSpotsResult> {
+  const fallbackSpots = buildFallbackWalkSpots(lat, lng);
+
+  try {
+    const kakaoMaps = await loadKakaoMapsSdk();
+    const ps = new kakaoMaps.services.Places();
+    const centerLatLng = new kakaoMaps.LatLng(lat, lng);
+    const keywords = ['공원', '산책로', '천변'];
+
+    const queryKeyword = (keyword: string): Promise<KakaoKeywordPlaceResult[]> =>
+      new Promise((resolve) => {
+        ps.keywordSearch(
+          keyword,
+          (data, status) => {
+            if (status === kakaoMaps.services.Status.OK) {
+              resolve(data.slice(0, 15));
+              return;
+            }
+            resolve([]);
+          },
+          {
+            location: centerLatLng,
+            radius: 3000,
+            size: 15,
+            sort: kakaoMaps.services.SortBy.DISTANCE,
+          },
+        );
+      });
+
+    const batches = await Promise.all(keywords.map(queryKeyword));
+    const mergedById = new Map<string, KakaoKeywordPlaceResult>();
+
+    batches.flat().forEach((item) => {
+      if (!mergedById.has(item.id) && isOutdoorWalkCandidate(item)) {
+        mergedById.set(item.id, item);
+      }
+    });
+
+    const seenNames = new Set<string>();
+    const liveSpots: DiscoveredPlace[] = [];
+
+    for (const item of mergedById.values()) {
+      const normalizedName = item.place_name.replace(/\s+/g, '').toLowerCase();
+      if (seenNames.has(normalizedName)) continue;
+      seenNames.add(normalizedName);
+
+      const spotLat = Number(item.y);
+      const spotLng = Number(item.x);
+      if (!Number.isFinite(spotLat) || !Number.isFinite(spotLng)) continue;
+
+      const parsedDistance = Number(item.distance);
+      const distanceMeters =
+        Number.isFinite(parsedDistance) && parsedDistance > 0
+          ? Math.round(parsedDistance)
+          : haversineMeters(lat, lng, spotLat, spotLng);
+
+      const categoryParts = (item.category_name ?? '')
+        .split('>')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const lastCategoryLabel =
+        categoryParts[categoryParts.length - 1] || CATEGORY_BADGE_LABELS.park;
+
+      const {conditionBadges, featureTags} = inferPlaceConditionMeta(
+        item,
+        'park',
+        [],
+        new Set(),
+      );
+
+      liveSpots.push({
+        id: `kakao-park-${item.id}`,
+        category: 'park',
+        name: item.place_name,
+        categoryLabel: lastCategoryLabel,
+        roadAddress: item.road_address_name?.trim() || undefined,
+        address: item.address_name?.trim() || undefined,
+        phone: item.phone?.trim() || undefined,
+        placeUrl:
+          item.place_url?.trim() ||
+          `https://map.kakao.com/link/map/${encodeURIComponent(item.place_name)},${spotLat},${spotLng}`,
+        lat: spotLat,
+        lng: spotLng,
+        distanceMeters,
+        distanceLabel: formatDistanceLabel(distanceMeters),
+        isExplicitPetTag:
+          item.place_name.includes('애견') || item.place_name.includes('반려견'),
+        conditionBadges,
+        featureTags,
+        matchedFilterCount: 0,
+      });
+    }
+
+    liveSpots.sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+    return {
+      liveSpots,
+      fallbackSpots,
+    };
+  } catch {
+    return {
+      liveSpots: [],
+      fallbackSpots,
+    };
+  }
+}
+

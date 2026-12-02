@@ -1,7 +1,7 @@
 import {
-  Activity,
   AlertTriangle,
   Check,
+  ChevronRight,
   Clock,
   Cloud,
   CloudMoon,
@@ -12,13 +12,13 @@ import {
   Droplets,
   Flame,
   Footprints,
-  HeartPulse,
+  Loader2,
   LocateFixed,
+  MapPin,
   Moon,
   Navigation,
   Plus,
   RefreshCw,
-  Route,
   ShieldAlert,
   ShieldCheck,
   Shirt,
@@ -31,7 +31,7 @@ import {
   Umbrella,
   Wind,
 } from 'lucide-react';
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {PARK_BANNER_IMAGE} from '../data/breeds';
 import {
   DogProfile,
@@ -42,15 +42,24 @@ import {
   WeatherConditionKind,
 } from '../types';
 import {
+  DiscoveredPlace,
+  NearbyWalkSpotsResult,
+  buildFallbackWalkSpots,
+  searchNearbyWalkSpots,
+} from '../utils/petPlacesService';
+import {calculateDogAgeInfo} from '../utils/dogCare';
+import {
   CautionSeverity,
-  getDailyTailoredCourse,
-  getDogHealthActivityStats,
+  DynamicWalkCourse,
+  buildDynamicWalkCourses,
   getWalkRecommendation,
 } from '../utils/recommendations';
-import {RecommendedTrailPreset, buildSvgRoutePath} from '../utils/routePath';
 import {useBackHandler} from '../utils/backHistory';
 import {getStreakInfo} from '../utils/streak';
+import {StoreFilterCategory} from '../utils/storeProducts';
+import {SEOUL_CITY_HALL_COORDS} from '../utils/weatherService';
 import {DogAvatar} from './DogAvatar';
+import {DogOutfitDetailModal} from './DogOutfitDetailModal';
 import {HomeStreakStrip} from './HomeStreakStrip';
 import {
   LiveWalkSavePayload,
@@ -62,10 +71,10 @@ import {
   WalkCelebrationPayload,
 } from './WalkCelebrationEffect';
 import {WalkGoalCard} from './WalkGoalCard';
-import {CompletedWalkSubmission, WalkSessionModal} from './WalkSessionModal';
 
 interface HomeTabProps {
   dogs: DogProfile[];
+  selectedDogId?: string | null;
   logs: WalkLog[];
   mapSpots: MapSpot[];
   totalStreak: number;
@@ -76,6 +85,7 @@ interface HomeTabProps {
   weatherLoading: boolean;
   onRefreshWeather: () => void;
   onNavigateToDogs: () => void;
+  onOpenStoreCategory?: (category: StoreFilterCategory, dogId?: string) => void;
   onAddLog: (log: Omit<WalkLog, 'id' | 'createdAt'>) => void;
   onAddSpot: (spot: Omit<MapSpot, 'id' | 'createdAt'>) => void;
 }
@@ -613,8 +623,8 @@ function getThermalMeter(apparentTempC: number): {
 
 export function HomeTab({
   dogs,
+  selectedDogId = null,
   logs,
-  mapSpots,
   totalStreak,
   debugStreakOffset,
   walkGoal,
@@ -623,78 +633,118 @@ export function HomeTab({
   weatherLoading,
   onRefreshWeather,
   onNavigateToDogs,
+  onOpenStoreCategory,
   onAddLog,
-  onAddSpot,
 }: HomeTabProps) {
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [walkSessionOpen, setWalkSessionOpen] = useState(false);
   const [liveTrackerOpen, setLiveTrackerOpen] = useState(false);
-  const [launchPresetTrail, setLaunchPresetTrail] = useState<RecommendedTrailPreset | null>(
+  const [launchDestinationPlace, setLaunchDestinationPlace] =
+    useState<DiscoveredPlace | null>(null);
+  const [launchCourseDogId, setLaunchCourseDogId] = useState<string | null>(null);
+  const [courseDogId, setCourseDogId] = useState<string | null>(
+    selectedDogId ?? dogs[0]?.id ?? null,
+  );
+  const [activeCourseIdx, setActiveCourseIdx] = useState<number>(0);
+  const [walkCelebration, setWalkCelebration] = useState<WalkCelebrationPayload | null>(null);
+  const [outfitDetailDogId, setOutfitDetailDogId] = useState<string | null>(null);
+
+  const outfitDetailDog = outfitDetailDogId
+    ? dogs.find((d) => d.id === outfitDetailDogId) ?? null
+    : null;
+
+  const courseLat = weather.lat ?? SEOUL_CITY_HALL_COORDS.lat;
+  const courseLng = weather.lng ?? SEOUL_CITY_HALL_COORDS.lng;
+  const [nearbyWalkSpots, setNearbyWalkSpots] = useState<NearbyWalkSpotsResult>(() => ({
+    liveSpots: [],
+    fallbackSpots: buildFallbackWalkSpots(courseLat, courseLng),
+  }));
+  const [coursesLoading, setCoursesLoading] = useState<boolean>(true);
+  const spotsCacheRef = useRef<{key: string; result: NearbyWalkSpotsResult} | null>(
     null,
   );
-  const [courseDogId, setCourseDogId] = useState<string | null>(dogs[0]?.id ?? null);
-  const [walkCelebration, setWalkCelebration] = useState<WalkCelebrationPayload | null>(null);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const courseCardRefs = useRef<Array<HTMLElement | null>>([]);
 
   useBackHandler(calendarOpen, () => setCalendarOpen(false), 'home-calendar');
-  useBackHandler(
-    walkSessionOpen,
-    () => {
-      setWalkSessionOpen(false);
-      setLaunchPresetTrail(null);
-    },
-    'home-walk-session',
-  );
 
+  useEffect(() => {
+    if (weatherLoading) {
+      setCoursesLoading(true);
+      return;
+    }
+
+    const coordKey = `${courseLat.toFixed(3)}:${courseLng.toFixed(3)}`;
+    if (spotsCacheRef.current?.key === coordKey) {
+      setNearbyWalkSpots(spotsCacheRef.current.result);
+      setCoursesLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCoursesLoading(true);
+
+    void searchNearbyWalkSpots(courseLat, courseLng).then((result) => {
+      if (cancelled) return;
+      spotsCacheRef.current = {key: coordKey, result};
+      setNearbyWalkSpots(result);
+      setCoursesLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [weatherLoading, courseLat, courseLng]);
+
+  const activeHomeDog =
+    dogs.find((d) => d.id === selectedDogId) ?? dogs[0] ?? null;
   const selectedCourseDog =
-    dogs.find((d) => d.id === courseDogId) ?? dogs[0] ?? null;
-  const tailoredCourse = getDailyTailoredCourse(selectedCourseDog, weather);
-  const healthStats = getDogHealthActivityStats(selectedCourseDog, logs, weather);
-  const baseRec = getWalkRecommendation(weather, dogs[0] ?? null);
+    dogs.find((d) => d.id === courseDogId) ?? activeHomeDog ?? null;
+  const dynamicCourses: DynamicWalkCourse[] = buildDynamicWalkCourses(
+    selectedCourseDog,
+    weather,
+    nearbyWalkSpots.liveSpots,
+    nearbyWalkSpots.fallbackSpots,
+  );
+  const baseRec = getWalkRecommendation(weather, activeHomeDog);
   const theme = WEATHER_ILLUSTRATION_STYLE[weather.conditionKind];
   const currentWeatherVisual = getDynamicCurrentWeatherVisual(weather);
   const apparentVisual = getDynamicApparentTempVisual(baseRec.apparentTempC, weather);
   const apparentDiff = Math.round((baseRec.apparentTempC - weather.tempC) * 10) / 10;
 
-  const handleCompleteWalk = (submission: CompletedWalkSubmission) => {
-    const logPayload: Omit<WalkLog, 'id' | 'createdAt'> = {
-      date: submission.date,
-      walkTime: submission.walkTime,
-      durationMinutes: submission.durationMinutes,
-      dogIds: submission.dogIds,
-      routeName: submission.routeName,
-      routeDistanceKm: submission.routeDistanceKm,
-      routePath: submission.routePath,
-      memo: submission.memo,
-    };
-
-    const previewLogs: WalkLog[] = [
-      {...logPayload, id: 'preview', createdAt: new Date().toISOString()},
-      ...logs,
-    ];
-    const nextStreak = getStreakInfo(previewLogs, debugStreakOffset);
-
-    onAddLog(logPayload);
-
-    if (submission.recommendedTrail) {
-      onAddSpot({
-        category: 'trail',
-        name: submission.recommendedTrail.name,
-        detail: submission.recommendedTrail.detail,
-        memo: submission.recommendedTrail.memo,
-        routePath: submission.recommendedTrail.routePath,
-        distanceKm: submission.recommendedTrail.distanceKm,
+  const handleSelectCourseTab = (idx: number) => {
+    setActiveCourseIdx(idx);
+    const targetCard = courseCardRefs.current[idx];
+    if (targetCard) {
+      targetCard.scrollIntoView({
+        behavior: 'smooth',
+        inline: 'center',
+        block: 'nearest',
       });
     }
+  };
 
-    setWalkSessionOpen(false);
-    setWalkCelebration({
-      id: Date.now(),
-      durationMinutes: submission.durationMinutes,
-      routeName: submission.recommendedTrail
-        ? `${submission.recommendedTrail.name} (추천 경로 등록 완료!)`
-        : submission.routeName,
-      streakDays: nextStreak.totalStreak,
+  const handleCarouselScroll = () => {
+    const container = carouselRef.current;
+    if (!container) return;
+    const containerCenter = container.scrollLeft + container.clientWidth / 2;
+    let closestIdx = 0;
+    let minDiff = Infinity;
+    courseCardRefs.current.forEach((card, idx) => {
+      if (!card) return;
+      const cardCenter = card.offsetLeft + card.offsetWidth / 2;
+      const diff = Math.abs(cardCenter - containerCenter);
+      if (diff < minDiff) {
+        minDiff = diff;
+        closestIdx = idx;
+      }
     });
+    setActiveCourseIdx(closestIdx);
+  };
+
+  const handleLaunchCourseWalk = (course: DynamicWalkCourse) => {
+    setLaunchDestinationPlace(course.place);
+    setLaunchCourseDogId(selectedCourseDog?.id ?? null);
+    setLiveTrackerOpen(true);
   };
 
   const handleSaveLiveWalk = (payload: LiveWalkSavePayload) => {
@@ -706,6 +756,8 @@ export function HomeTab({
 
     onAddLog(payload);
     setLiveTrackerOpen(false);
+    setLaunchDestinationPlace(null);
+    setLaunchCourseDogId(null);
     setWalkCelebration({
       id: Date.now(),
       durationMinutes: payload.durationMinutes,
@@ -728,10 +780,11 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* 1. Compact Top 7-Day Streak Strip */}
+      {/* 1. Compact Top 7-Day Streak Strip with Active Dog Character Greeting */}
       <HomeStreakStrip
         logs={logs}
         totalStreak={totalStreak}
+        activeDog={activeHomeDog}
         onOpenCalendar={() => setCalendarOpen(true)}
       />
 
@@ -852,7 +905,11 @@ export function HomeTab({
 
                 <button
                   type="button"
-                  onClick={() => setLiveTrackerOpen(true)}
+                  onClick={() => {
+                    setLaunchDestinationPlace(null);
+                    setLaunchCourseDogId(null);
+                    setLiveTrackerOpen(true);
+                  }}
                   className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2D2622] text-white text-xs font-semibold hover:bg-[#433933] transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
                 >
                   <Footprints size={14} aria-hidden="true" />
@@ -912,7 +969,17 @@ export function HomeTab({
                   return (
                     <article
                       key={dog.id}
-                      className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FFF9F2]/76 via-white/62 to-[#FFEFE2]/70 backdrop-blur-xl border border-white/85 ring-1 ring-[#F2DFCD]/70 shadow-[0_10px_28px_-12px_rgba(164,91,55,0.16)] p-4 flex flex-col justify-between gap-3"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setOutfitDetailDogId(dog.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setOutfitDetailDogId(dog.id);
+                        }
+                      }}
+                      aria-label={`${dog.name} 오늘의 맞춤 산책 복장 및 케어 가이드 상세보기`}
+                      className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FFF9F2]/76 via-white/62 to-[#FFEFE2]/70 backdrop-blur-xl border border-white/85 ring-1 ring-[#F2DFCD]/70 hover:ring-[#E87A54]/70 hover:shadow-[0_14px_32px_-12px_rgba(232,122,84,0.28)] shadow-[0_10px_28px_-12px_rgba(164,91,55,0.16)] p-4 flex flex-col justify-between gap-3 cursor-pointer transition-all group text-left"
                     >
                       <div className="space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
@@ -920,6 +987,9 @@ export function HomeTab({
                             <DogAvatar
                               name={dog.name}
                               size={dog.size}
+                              breed={dog.breed}
+                              character={dog.character}
+                              avatarMode={dog.avatarMode}
                               photoUrl={dog.photoUrl}
                               dimension="md"
                             />
@@ -955,6 +1025,14 @@ export function HomeTab({
                                 <MaskIcon size={14} />
                               </span>
                             )}
+                            <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-white/85 border border-[#F0D9C5] text-[11px] font-bold text-[#C85A32] group-hover:bg-[#FFF3EB] transition-colors whitespace-nowrap">
+                              <span>상세보기</span>
+                              <ChevronRight
+                                size={13}
+                                className="group-hover:translate-x-0.5 transition-transform"
+                                aria-hidden="true"
+                              />
+                            </span>
                           </div>
                         </div>
 
@@ -1102,19 +1180,34 @@ export function HomeTab({
         </div>
       </div>
 
-      {/* 3. Today's Tailored Walk Course ('오늘의 맞춤 산책 코스' - Age & Weight Analysis) */}
+      {/* 3. Today's Dynamic GPS + Weather + Dog Tailored Walk Courses (3 Options) */}
       <section
         aria-label="오늘의 맞춤 산책 코스"
-        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#F4F9F5]/82 via-white/70 to-[#FFF5EC]/78 backdrop-blur-xl border border-white/85 ring-1 ring-[#DCEAD9]/80 shadow-[0_10px_28px_-12px_rgba(53,111,75,0.14)] p-4 sm:p-5 space-y-3.5"
+        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#F4F9F5]/86 via-white/74 to-[#FFF5EC]/82 backdrop-blur-xl border border-white/85 ring-1 ring-[#DCEAD9]/80 shadow-[0_10px_28px_-12px_rgba(53,111,75,0.14)] p-4 sm:p-5 space-y-3.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/90 border border-[#D8E9DC] flex items-center justify-center text-[#356F4B] shrink-0 shadow-sm">
-              <Compass size={19} aria-hidden="true" />
-            </div>
+            {selectedCourseDog ? (
+              <DogAvatar
+                name={selectedCourseDog.name}
+                size={selectedCourseDog.size}
+                breed={selectedCourseDog.breed}
+                character={selectedCourseDog.character}
+                avatarMode={selectedCourseDog.avatarMode}
+                photoUrl={selectedCourseDog.photoUrl}
+                dimension="md"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-white/90 border border-[#D8E9DC] flex items-center justify-center text-[#356F4B] shrink-0 shadow-sm">
+                <Compass size={19} aria-hidden="true" />
+              </div>
+            )}
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold text-[#356F4B] tabular-nums">
-                나이·체중 분석 기반 자동 추천
+              <p className="text-[11px] font-semibold text-[#356F4B] tabular-nums truncate">
+                {weather.isLiveGps ? '현위치 GPS' : '기본 위치'} · {weather.tempC}°C ·{' '}
+                {selectedCourseDog
+                  ? `${selectedCourseDog.name}(${selectedCourseDog.breed} · ${calculateDogAgeInfo(selectedCourseDog.birthDate, selectedCourseDog.ageYears).ageLabel} · ${selectedCourseDog.coatLength ?? '장모'})`
+                  : '날씨·주변 공원 AI 분석'}
               </p>
               <h2 className="text-base sm:text-lg font-bold text-[#2D2622] leading-snug">
                 오늘의 맞춤 산책 코스
@@ -1122,9 +1215,25 @@ export function HomeTab({
             </div>
           </div>
 
-          {dogs.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {dogs.map((dog) => {
+          <div className="flex flex-wrap items-center gap-1.5">
+            {coursesLoading ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/85 border border-[#D8E9DC] text-[11px] font-semibold text-[#356F4B]">
+                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                <span>주변 공원·산책로 탐색 중...</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/85 border border-[#D8E9DC] text-[11px] font-semibold text-[#356F4B] tabular-nums">
+                <MapPin size={11} aria-hidden="true" />
+                <span>
+                  {nearbyWalkSpots.liveSpots.length > 0
+                    ? `반경 3km 실제 스팟 ${nearbyWalkSpots.liveSpots.length}곳 분석`
+                    : '기본 추천 코스 3선'}
+                </span>
+              </span>
+            )}
+
+            {dogs.length > 1 &&
+              dogs.map((dog) => {
                 const active = selectedCourseDog?.id === dog.id;
                 return (
                   <button
@@ -1134,12 +1243,15 @@ export function HomeTab({
                     className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                       active
                         ? 'bg-[#356F4B] border-[#356F4B] text-white'
-                        : 'bg-white/80 border-[#E5D9CB] text-[#574D46] hover:bg-white'
+                        : 'bg-white/85 border-[#E5D9CB] text-[#574D46] hover:bg-white'
                     }`}
                   >
                     <DogAvatar
                       name={dog.name}
                       size={dog.size}
+                      breed={dog.breed}
+                      character={dog.character}
+                      avatarMode={dog.avatarMode}
                       photoUrl={dog.photoUrl}
                       dimension="sm"
                     />
@@ -1147,240 +1259,152 @@ export function HomeTab({
                   </button>
                 );
               })}
-            </div>
-          )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
-          {/* Left: Metrics & Reason */}
-          <div className="md:col-span-8 space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#4A4039] tabular-nums">
-              <span className="font-bold text-[#2D2622]">{tailoredCourse.dogName}</span>
-              <span className="opacity-40">·</span>
-              <span className="font-medium">
-                {tailoredCourse.ageYears}살 ({tailoredCourse.lifeStageLabel})
-              </span>
-              <span className="opacity-40">·</span>
-              <span className="font-medium">{tailoredCourse.weightKg.toFixed(1)}kg</span>
-              <span className="opacity-40">·</span>
-              <span className="font-medium">{tailoredCourse.size}</span>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="bg-white/76 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5">
-                <p className="text-[11px] font-medium text-[#7A6F67]">추천 시간</p>
-                <p className="text-base sm:text-lg font-bold text-[#2D2622] tabular-nums mt-0.5">
-                  {tailoredCourse.recommendedMinutes}분
-                </p>
-              </div>
-
-              <div className="bg-white/76 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5">
-                <p className="text-[11px] font-medium text-[#7A6F67]">산책 강도</p>
-                <div className="mt-1 flex items-center gap-1.5">
-                  <span className="text-xs sm:text-sm font-bold text-[#356F4B] whitespace-nowrap">
-                    {tailoredCourse.intensityLabel}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-center gap-1" aria-hidden="true">
-                  {[1, 2, 3].map((step) => (
-                    <span
-                      key={step}
-                      className={`h-1.5 flex-1 rounded-full ${
-                        step <= tailoredCourse.intensityLevel
-                          ? tailoredCourse.intensityLevel === 3
-                            ? 'bg-[#E87A54]'
-                            : tailoredCourse.intensityLevel === 2
-                              ? 'bg-[#4E9A68]'
-                              : 'bg-[#689EC4]'
-                          : 'bg-[#E6DFD6]'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-white/76 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5 min-w-0">
-                <p className="text-[11px] font-medium text-[#7A6F67]">추천 코스</p>
-                <p className="text-xs sm:text-sm font-bold text-[#2D2622] truncate mt-0.5">
-                  {tailoredCourse.courseName}
-                </p>
-                <p className="text-[11px] text-[#7A6F67] tabular-nums">
-                  {tailoredCourse.courseDistanceKm.toFixed(1)}km
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-white/68 backdrop-blur-sm rounded-2xl border border-white/85 px-3.5 py-2.5 space-y-1">
-              <p className="text-xs font-medium text-[#3A302A] leading-relaxed">
-                {tailoredCourse.reasonSummary}
-              </p>
-              <p className="text-[11px] font-semibold text-[#356F4B]">
-                페이스 가이드 · {tailoredCourse.paceGuide}
-              </p>
-            </div>
-          </div>
-
-          {/* Right: Mini Course Map Preview + Start CTA */}
-          <div className="md:col-span-4 bg-white/78 backdrop-blur-sm rounded-2xl border border-white/90 p-3 space-y-2.5">
-            <div className="relative h-24 rounded-xl overflow-hidden bg-[#F4EFE6] border border-[#EFE7DD]">
-              <svg
-                viewBox="0 0 800 380"
-                className="w-full h-full"
-                aria-hidden="true"
-                preserveAspectRatio="xMidYMid slice"
+        {/* Mobile / Tablet Quick Tab Switcher (Synced with Horizontal Swipe) */}
+        <div
+          role="tablist"
+          aria-label="추천 코스 선택 탭"
+          className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-0.5"
+        >
+          {dynamicCourses.map((course, idx) => {
+            const isActive = activeCourseIdx === idx;
+            return (
+              <button
+                key={course.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleSelectCourseTab(idx)}
+                className={`min-h-[34px] px-3 py-1 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all ${
+                  isActive
+                    ? 'bg-[#2D2622] border-[#2D2622] text-white shadow-xs'
+                    : 'bg-white/80 border-[#E5D9CB] text-[#574D46]'
+                }`}
               >
-                <rect width="800" height="380" fill="#F4EFE6" />
-                <path d="M40,40 Q180,20 260,110 T310,270 Q170,310 50,230 Z" fill="#E3EFE4" />
-                <path d="M520,30 Q690,10 760,130 T670,330 Q530,310 490,190 Z" fill="#E8F1EB" />
-                <path
-                  d="M-20,295 C140,250 240,330 410,275 C560,225 680,270 820,200"
-                  fill="none"
-                  stroke="#D5E7F5"
-                  strokeWidth="26"
-                  strokeLinecap="round"
-                />
-                <path
-                  d={buildSvgRoutePath(tailoredCourse.routePath, 800, 380)}
-                  fill="none"
-                  stroke="#CFE5D6"
-                  strokeWidth="20"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d={buildSvgRoutePath(tailoredCourse.routePath, 800, 380)}
-                  fill="none"
-                  stroke="#356F4B"
-                  strokeWidth="10"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-white/90 text-[10px] font-bold text-[#2D2622] flex items-center gap-1">
-                <Route size={11} className="text-[#356F4B]" aria-hidden="true" />
-                <span>{tailoredCourse.courseName}</span>
-              </span>
-            </div>
+                <span>{course.shortTabLabel}</span>
+                {course.isBestMatch && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-md text-[9px] font-extrabold ${
+                      isActive
+                        ? 'bg-[#E87A54] text-white'
+                        : 'bg-[#EEF6F0] text-[#225536]'
+                    }`}
+                  >
+                    추천
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setLaunchPresetTrail(tailoredCourse.presetTrail);
-                setWalkSessionOpen(true);
-              }}
-              className="w-full min-h-[42px] px-3.5 py-2 rounded-xl bg-[#356F4B] text-white text-xs sm:text-sm font-semibold hover:bg-[#2B5C3E] transition-colors flex items-center justify-center gap-1.5"
-            >
-              <Navigation size={14} aria-hidden="true" />
-              <span>이 코스로 산책 시작</span>
-            </button>
-          </div>
+        {/* 3 Dynamic Course Cards (Horizontal Swipe on Mobile/Tablet, 3-Column Grid on Desktop) */}
+        <div
+          ref={carouselRef}
+          onScroll={handleCarouselScroll}
+          className="flex lg:grid lg:grid-cols-3 gap-3 sm:gap-3.5 overflow-x-auto lg:overflow-visible snap-x snap-mandatory pb-1 -mx-1 px-1 lg:mx-0 lg:px-0"
+        >
+          {dynamicCourses.map((course, idx) => {
+            const kindBadgeClass =
+              course.kind === 'light'
+                ? 'bg-[#EEF5FD] border-[#C9DDF8] text-[#1D4ED8]'
+                : course.kind === 'energetic'
+                  ? 'bg-[#FFF3EB] border-[#F6D3BE] text-[#C85A32]'
+                  : 'bg-[#ECF7EE] border-[#C1E2C9] text-[#225536]';
+
+            return (
+              <article
+                key={course.id}
+                ref={(el) => {
+                  courseCardRefs.current[idx] = el;
+                }}
+                className={`w-[87%] sm:w-[68%] lg:w-auto shrink-0 snap-center rounded-2xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-all ${
+                  course.isBestMatch
+                    ? 'bg-white/95 border-[#356F4B]/45 ring-1 ring-[#356F4B]/15 shadow-md'
+                    : 'bg-white/84 border-white/95 shadow-[0_6px_18px_-10px_rgba(45,38,34,0.14)]'
+                }`}
+              >
+                <div className="space-y-2.5">
+                  {/* Card Top Badges */}
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-lg border text-[10.5px] font-bold whitespace-nowrap ${kindBadgeClass}`}
+                    >
+                      {course.badgeLabel}
+                    </span>
+                    {course.isBestMatch && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#356F4B] text-white text-[10px] font-bold whitespace-nowrap">
+                        <Sparkles size={10} aria-hidden="true" />
+                        <span>오늘 최적 추천</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Destination / Course Name & Distance/Duration */}
+                  <div className="space-y-1">
+                    <h3 className="text-sm sm:text-base font-bold text-[#2D2622] leading-snug">
+                      {course.title}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-semibold text-[#574D46] tabular-nums">
+                      <span className="inline-flex items-center gap-1 text-[#2563EB]">
+                        <MapPin size={11} aria-hidden="true" />
+                        <span>내 위치에서 {course.distanceFromUserLabel}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[#356F4B]">
+                        <Clock size={11} aria-hidden="true" />
+                        <span>
+                          약 {course.courseDistanceKm.toFixed(1)}km · {course.estimatedMinutes}분
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Course Feature Hashtags */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {course.featureTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 rounded-lg bg-[#F7F3ED] border border-[#EBE2D6] text-[10.5px] font-semibold text-[#5A4E46] whitespace-nowrap"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Today's AI Tailored Recommendation Reason */}
+                  <div className="rounded-xl bg-[#F4F9F5] border border-[#DCEAD9] px-3 py-2.5 space-y-1">
+                    <p className="text-[10.5px] font-bold text-[#225536] flex items-center gap-1">
+                      <Sparkles size={11} className="text-[#356F4B] shrink-0" aria-hidden="true" />
+                      <span>오늘의 AI 맞춤 추천 이유</span>
+                    </p>
+                    <p className="text-[11.5px] sm:text-xs text-[#2D2622] leading-relaxed font-medium">
+                      {course.aiReason}
+                    </p>
+                  </div>
+                </div>
+
+                {/* One-click Start CTA -> Opens LiveWalkTrackerModal with Destination Pin & Route */}
+                <button
+                  type="button"
+                  onClick={() => handleLaunchCourseWalk(course)}
+                  className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl text-white text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shadow-xs ${
+                    course.isBestMatch
+                      ? 'bg-[#356F4B] hover:bg-[#2B5C3E]'
+                      : 'bg-[#E87A54] hover:bg-[#D96943]'
+                  }`}
+                >
+                  <Navigation size={14} aria-hidden="true" />
+                  <span>이 코스로 산책 시작하기</span>
+                </button>
+              </article>
+            );
+          })}
         </div>
       </section>
 
-      {/* 4. Daily Recommended Calorie Burn & Health Activity Summary Card */}
-      <section
-        aria-label="일일 권장 칼로리 및 건강 활동 통계"
-        className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FFF7F0]/85 via-white/72 to-[#F1F8F3]/80 backdrop-blur-xl border border-white/85 ring-1 ring-[#F2DFCD]/80 shadow-[0_10px_28px_-12px_rgba(164,91,55,0.14)] p-4 sm:p-5 space-y-3.5"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/90 border border-[#F2DFCD] flex items-center justify-center text-[#E87A54] shrink-0 shadow-sm">
-              <HeartPulse size={19} aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold text-[#A45B37] tabular-nums">
-                {healthStats.dogName} ({healthStats.ageYears}살 · {healthStats.weightKg.toFixed(1)}kg) · 기초대사 {healthStats.rerKcal}kcal
-              </p>
-              <h2 className="text-base sm:text-lg font-bold text-[#2D2622] leading-snug">
-                일일 권장 칼로리 · 건강 활동 통계
-              </h2>
-            </div>
-          </div>
-
-          <div className="bg-white/82 backdrop-blur-sm rounded-xl border border-[#F2DFCD] px-3 py-1.5 text-right tabular-nums">
-            <span className="block text-[10px] font-semibold text-[#A45B37]">오늘 달성률</span>
-            <span className="text-sm font-bold text-[#2D2622]">
-              {healthStats.todayBurnedCalories} / {healthStats.recommendedWalkCalories} kcal ({healthStats.calorieProgressPercent}%)
-            </span>
-          </div>
-        </div>
-
-        {/* Calorie Burn Progress Bar */}
-        <div className="bg-white/76 backdrop-blur-sm rounded-2xl border border-white/90 p-3.5 space-y-2">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#4A4039] flex items-center gap-1.5">
-              <Flame size={14} className="text-[#E87A54]" aria-hidden="true" />
-              <span>오늘 산책 권장 소모 칼로리</span>
-            </span>
-            <span className="font-bold text-[#C85A32] tabular-nums">
-              목표 {healthStats.recommendedWalkCalories} kcal
-            </span>
-          </div>
-          <div className="w-full h-2.5 rounded-full bg-[#F5EAE0] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#E87A54] to-[#4E9A68] transition-all duration-500"
-              style={{width: `${healthStats.calorieProgressPercent}%`}}
-            />
-          </div>
-        </div>
-
-        {/* 4 Health Activity Stat Tiles */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="bg-white/78 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-[#7A6F67] flex items-center gap-1">
-              <Flame size={12} className="text-[#E87A54]" aria-hidden="true" />
-              <span>오늘 소모량</span>
-            </p>
-            <p className="text-base font-bold text-[#2D2622] tabular-nums mt-0.5">
-              {healthStats.todayBurnedCalories} kcal
-            </p>
-            <p className="text-[11px] text-[#8E8279] tabular-nums">
-              오늘 {healthStats.todayWalkMinutes}분 산책
-            </p>
-          </div>
-
-          <div className="bg-white/78 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-[#7A6F67] flex items-center gap-1">
-              <Activity size={12} className="text-[#356F4B]" aria-hidden="true" />
-              <span>주간 활동량</span>
-            </p>
-            <p className="text-base font-bold text-[#2D2622] tabular-nums mt-0.5">
-              {healthStats.weeklyWalkCount}회 · {healthStats.weeklyMinutes}분
-            </p>
-            <p className="text-[11px] text-[#8E8279] tabular-nums">
-              총 {healthStats.weeklyDistanceKm.toFixed(1)}km 이동
-            </p>
-          </div>
-
-          <div className="bg-white/78 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-[#7A6F67] flex items-center gap-1">
-              <Sparkles size={12} className="text-[#D9822B]" aria-hidden="true" />
-              <span>주간 소모 에너지</span>
-            </p>
-            <p className="text-base font-bold text-[#2D2622] tabular-nums mt-0.5">
-              {healthStats.weeklyBurnedCalories} kcal
-            </p>
-            <p className="text-[11px] text-[#8E8279]">최근 7일 누적</p>
-          </div>
-
-          <div className="bg-white/78 backdrop-blur-sm rounded-2xl border border-white/90 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-[#7A6F67] flex items-center gap-1">
-              <Droplets size={12} className="text-[#3B76A8]" aria-hidden="true" />
-              <span>권장 수분 섭취</span>
-            </p>
-            <p className="text-base font-bold text-[#2D2622] tabular-nums mt-0.5">
-              {healthStats.dailyWaterMl} ml
-            </p>
-            <p className="text-[11px] text-[#8E8279]">하루 적정 급수량</p>
-          </div>
-        </div>
-
-        <p className="text-xs font-medium text-[#3F4E44] bg-white/68 backdrop-blur-sm rounded-2xl border border-white/85 px-3.5 py-2.5 leading-relaxed">
-          {healthStats.healthComment}
-        </p>
-      </section>
-
-      {/* 5. Walk Goal Card at the very bottom of Home */}
+      {/* 4. Walk Goal Card at the very bottom of Home */}
       <WalkGoalCard goal={walkGoal} logs={logs} onUpdateGoal={onUpdateWalkGoal} />
 
       {/* Monthly Walk Calendar Modal (Heart checkmarks only) */}
@@ -1392,25 +1416,32 @@ export function HomeTab({
         totalStreak={totalStreak}
       />
 
-      {/* Interactive Walk Start & Live Tracking Modal */}
-      <WalkSessionModal
-        isOpen={walkSessionOpen}
-        onClose={() => {
-          setWalkSessionOpen(false);
-          setLaunchPresetTrail(null);
-        }}
-        dogs={dogs}
-        mapSpots={mapSpots}
-        initialPresetTrail={launchPresetTrail}
-        onCompleteWalk={handleCompleteWalk}
-      />
-
-      {/* Full-Screen Live GPS Walk Tracker & Nearby Spot Detour Map */}
+      {/* Full-Screen Live GPS Walk Tracker & Nearby Spot / Recommended Course Map */}
       <LiveWalkTrackerModal
         isOpen={liveTrackerOpen}
         dogs={dogs}
-        onClose={() => setLiveTrackerOpen(false)}
+        initialDestinationPlace={launchDestinationPlace}
+        initialStartCoord={
+          weather.lat !== undefined && weather.lng !== undefined
+            ? {lat: weather.lat, lng: weather.lng, isLiveGps: weather.isLiveGps}
+            : null
+        }
+        initialSelectedDogId={launchCourseDogId}
+        onClose={() => {
+          setLiveTrackerOpen(false);
+          setLaunchDestinationPlace(null);
+          setLaunchCourseDogId(null);
+        }}
         onSaveWalk={handleSaveLiveWalk}
+      />
+
+      {/* Today's Tailored Dog Outfit & Care Detail Modal */}
+      <DogOutfitDetailModal
+        dog={outfitDetailDog}
+        logs={logs}
+        weather={weather}
+        onClose={() => setOutfitDetailDogId(null)}
+        onOpenStoreCategory={onOpenStoreCategory}
       />
 
       {/* Warm Pastel Celebration & Heart-Burst Effect on Walk Completion */}

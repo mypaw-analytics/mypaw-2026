@@ -10,6 +10,8 @@ import {
   WalkGreeting,
   WalkLog,
 } from '../types';
+import {calculateDogAgeInfo, estimateBirthDateFromAge} from './dogCare';
+import {getDefaultCharacterForBreed} from './dogCharacter';
 import {PRESET_ROUTE_PATHS} from './routePath';
 
 const KEYS = {
@@ -26,6 +28,9 @@ const KEYS = {
   MY_WALK_PLANS: 'pawwalk_my_walk_plans_v1',
   SENT_GREETINGS: 'pawwalk_sent_greetings_v1',
   INCOMING_GREETINGS: 'pawwalk_incoming_greetings_v1',
+  CARE_NOTIFIED_ALERTS: 'pawwalk_care_notified_alerts_v1',
+  CARE_POPUP_DISMISSED_SIG: 'pawwalk_care_popup_dismissed_sig_v1',
+  STORE_FAVORITES: 'pawwalk_store_favorites_v1',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -55,6 +60,37 @@ export function formatLocalDate(date: Date): string {
 
 export function getTodayDateString(): string {
   return formatLocalDate(new Date());
+}
+
+function daysAgoDateString(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  return formatLocalDate(d);
+}
+
+function getInitialDogs(): DogProfile[] {
+  return INITIAL_DOGS.map((dog, index) => {
+    const birthDate = dog.birthDate ?? estimateBirthDateFromAge(dog.ageYears ?? 3);
+    const computedAge = calculateDogAgeInfo(birthDate, dog.ageYears ?? 3).exactAgeYears;
+    const defaultCare =
+      index === 0
+        ? {
+            bath: daysAgoDateString(14),
+            hygiene: daysAgoDateString(10),
+            full_grooming: daysAgoDateString(44),
+          }
+        : {
+            bath: daysAgoDateString(14),
+            hygiene: daysAgoDateString(15),
+            full_grooming: daysAgoDateString(18),
+          };
+    return {
+      ...dog,
+      birthDate,
+      ageYears: computedAge,
+      careRecords: dog.careRecords ?? defaultCare,
+    };
+  });
 }
 
 function getInitialLogs(): WalkLog[] {
@@ -107,10 +143,11 @@ function getInitialLogs(): WalkLog[] {
 export function ensureInitialized(): void {
   const initialized = localStorage.getItem(KEYS.INITIALIZED);
   if (!initialized) {
-    safeWrite(KEYS.DOGS, INITIAL_DOGS);
+    const initialDogs = getInitialDogs();
+    safeWrite(KEYS.DOGS, initialDogs);
     safeWrite(KEYS.LOGS, getInitialLogs());
     safeWrite(KEYS.MAP_SPOTS, []);
-    safeWrite(KEYS.SELECTED_DOG_ID, INITIAL_DOGS[0]?.id ?? null);
+    safeWrite(KEYS.SELECTED_DOG_ID, initialDogs[0]?.id ?? null);
     safeWrite(KEYS.DEBUG_STREAK_OFFSET, 0);
     safeWrite(KEYS.WALK_GOAL, {dailyMinutes: 30, weeklyWalks: 5});
     safeWrite(KEYS.PUSH_SETTINGS, {
@@ -124,11 +161,28 @@ export function ensureInitialized(): void {
 
 export function loadDogs(): DogProfile[] {
   ensureInitialized();
-  const stored = safeRead<DogProfile[]>(KEYS.DOGS, INITIAL_DOGS);
-  return stored.map((dog) => ({
-    ...dog,
-    coatLength: dog.coatLength ?? getDefaultCoatLengthForBreed(dog.breed),
-  }));
+  const stored = safeRead<DogProfile[]>(KEYS.DOGS, getInitialDogs());
+  return stored.map((dog) => {
+    const resolvedBirthDate =
+      dog.birthDate && dog.birthDate.trim().length > 0
+        ? dog.birthDate
+        : estimateBirthDateFromAge(dog.ageYears ?? 3);
+    const ageInfo = calculateDogAgeInfo(resolvedBirthDate, dog.ageYears ?? 3);
+    const resolvedCharacter =
+      dog.character ?? getDefaultCharacterForBreed(dog.breed, dog.size);
+    const resolvedAvatarMode =
+      dog.avatarMode ?? (dog.photoUrl && !dog.photoUrl.startsWith('/src/assets/images/dog_') ? 'photo' : 'character');
+    return {
+      ...dog,
+      birthDate: resolvedBirthDate,
+      ageYears: ageInfo.exactAgeYears,
+      coatLength: dog.coatLength ?? getDefaultCoatLengthForBreed(dog.breed),
+      careRecords: dog.careRecords ?? {},
+      careCycleOverrides: dog.careCycleOverrides ?? {},
+      character: resolvedCharacter,
+      avatarMode: resolvedAvatarMode,
+    };
+  });
 }
 
 export function saveDogs(dogs: DogProfile[]): void {
@@ -294,6 +348,30 @@ export function loadIncomingGreetings(): IncomingWalkGreeting[] {
 
 export function saveIncomingGreetings(greetings: IncomingWalkGreeting[]): void {
   safeWrite(KEYS.INCOMING_GREETINGS, greetings);
+}
+
+export function loadNotifiedCareAlertKeys(): string[] {
+  return safeRead<string[]>(KEYS.CARE_NOTIFIED_ALERTS, []);
+}
+
+export function saveNotifiedCareAlertKeys(keys: string[]): void {
+  safeWrite(KEYS.CARE_NOTIFIED_ALERTS, keys.slice(-60));
+}
+
+export function loadCarePopupDismissedSignature(): string {
+  return safeRead<string>(KEYS.CARE_POPUP_DISMISSED_SIG, '');
+}
+
+export function saveCarePopupDismissedSignature(sig: string): void {
+  safeWrite(KEYS.CARE_POPUP_DISMISSED_SIG, sig);
+}
+
+export function loadStoreFavorites(): string[] {
+  return safeRead<string[]>(KEYS.STORE_FAVORITES, []);
+}
+
+export function saveStoreFavorites(ids: string[]): void {
+  safeWrite(KEYS.STORE_FAVORITES, ids);
 }
 
 export function compressImageFile(file: File, maxSize = 480): Promise<string> {

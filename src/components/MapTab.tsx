@@ -12,7 +12,9 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Route,
+  SlidersHorizontal,
   Star,
   Trash2,
   Users,
@@ -29,6 +31,7 @@ import {
   WalkGreeting,
 } from '../types';
 import {
+  CATEGORY_DETAIL_FILTERS,
   DiscoveredPlace,
   KAKAO_CATEGORY_KEYWORDS,
   KakaoCircleInstance,
@@ -37,15 +40,23 @@ import {
   KakaoMapsNamespace,
   KakaoMarkerInstance,
   KakaoPolylineInstance,
+  PlaceConditionBadge,
   SpotCategory,
+  SpotDetailFilterId,
   WalkingRouteResult,
   fetchWalkingRoute,
+  getFiltersForCategory,
+  getSmartSearchDisplayKeyword,
   haversineMeters,
   loadKakaoMapsSdk,
   searchKakaoPlacesByCategory,
 } from '../utils/petPlacesService';
 import {playPopSound, playRewardFanfare} from '../utils/soundEffects';
 import {useBackHandler} from '../utils/backHistory';
+import {
+  buildDogCharacterSvgString,
+  getDefaultCharacterForBreed,
+} from '../utils/dogCharacter';
 import {reportAnonymousWalkLog} from '../utils/supabaseAnalytics';
 import {
   BrowserGpsResult,
@@ -61,6 +72,7 @@ export type MapSubTab = 'map' | 'friends' | 'greetings';
 
 export interface MapTabProps {
   dogs?: DogProfile[];
+  selectedDogId?: string | null;
   spots: MapSpot[];
   feedPosts?: WalkFeedPost[];
   currentTempC?: number;
@@ -134,16 +146,48 @@ const QUICK_MEMO_TAGS = [
   '야간 조명 밝음',
 ];
 
-function createUserLocationHtml(isLiveGps: boolean): string {
-  const dotColor = isLiveGps ? '#2563EB' : '#64748B';
+const CONDITION_BADGE_TONES: Record<PlaceConditionBadge['tone'], string> = {
+  peach: 'bg-[#FFF3EB] border-[#F6D3BE] text-[#B9522F]',
+  mint: 'bg-[#ECF7EE] border-[#C1E2C9] text-[#225536]',
+  sky: 'bg-[#EEF5FD] border-[#C9DDF8] text-[#1D4ED8]',
+  amber: 'bg-[#FFF8E6] border-[#F2DAA3] text-[#9C5C16]',
+  lavender: 'bg-[#F4F0FD] border-[#DCD1FA] text-[#5B3EB8]',
+};
+
+function createUserLocationHtml(
+  isLiveGps: boolean,
+  dog?: DogProfile | null,
+): string {
+  const accentColor = isLiveGps ? '#2563EB' : '#E87A54';
   const ringColor = isLiveGps
     ? 'rgba(37, 99, 235, 0.35)'
-    : 'rgba(100, 116, 139, 0.25)';
+    : 'rgba(232, 122, 84, 0.28)';
+
+  if (dog) {
+    const usePhoto = dog.avatarMode === 'photo' && Boolean(dog.photoUrl);
+    const avatarInner = usePhoto
+      ? `<img src="${escapeHtmlText(dog.photoUrl!)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />`
+      : buildDogCharacterSvgString(
+          dog.character ?? getDefaultCharacterForBreed(dog.breed, dog.size),
+          36,
+          'map_user_dog_pin',
+        );
+
+    return `
+      <div style="position:relative;width:50px;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;">
+        <span class="pawwalk-gps-ring-anim" style="position:absolute;top:5px;left:5px;width:40px;height:40px;border-radius:9999px;background:${ringColor};"></span>
+        <div style="position:relative;width:40px;height:40px;border-radius:9999px;border:3px solid ${accentColor};background:#FFFFFF;box-shadow:0 4px 12px rgba(0,0,0,0.28);overflow:hidden;display:flex;align-items:center;justify-content:center;">
+          ${avatarInner}
+        </div>
+        <span style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:7px solid ${accentColor};margin-top:-1px;"></span>
+      </div>
+    `;
+  }
 
   return `
     <div style="position:relative;width:44px;height:44px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
       <span class="pawwalk-gps-ring-anim" style="position:absolute;width:36px;height:36px;border-radius:9999px;background:${ringColor};"></span>
-      <span style="position:relative;width:26px;height:26px;border-radius:9999px;background:${dotColor};border:3px solid #FFFFFF;box-shadow:0 3px 10px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1;">🐶</span>
+      <span style="position:relative;width:26px;height:26px;border-radius:9999px;background:${accentColor};border:3px solid #FFFFFF;box-shadow:0 3px 10px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1;">🐾</span>
     </div>
   `;
 }
@@ -205,6 +249,7 @@ function formatSavedDate(iso: string): string {
 
 export function MapTab({
   dogs = [],
+  selectedDogId = null,
   spots,
   currentTempC,
   subTab: controlledSubTab,
@@ -223,6 +268,7 @@ export function MapTab({
   onAddSpot,
   onDeleteSpot,
 }: MapTabProps) {
+  const activeDog = dogs.find((d) => d.id === selectedDogId) ?? dogs[0] ?? null;
   const unreadIncomingCount = incomingGreetings.filter(
     (g) => !g.read && !g.accepted,
   ).length;
@@ -234,6 +280,7 @@ export function MapTab({
   };
 
   const [activeCategory, setActiveCategory] = useState<SpotCategory>('park');
+  const [selectedFilters, setSelectedFilters] = useState<SpotDetailFilterId[]>([]);
   const [userGps, setUserGps] = useState<BrowserGpsResult>({
     lat: SEOUL_CITY_HALL_COORDS.lat,
     lng: SEOUL_CITY_HALL_COORDS.lng,
@@ -283,17 +330,32 @@ export function MapTab({
     lng: SEOUL_CITY_HALL_COORDS.lng,
   });
   const userGpsRef = useRef<BrowserGpsResult>(userGps);
+  const activeDogRef = useRef<DogProfile | null>(activeDog);
   const activeRouteRef = useRef(activeRoute);
+  const selectedFiltersRef = useRef<SpotDetailFilterId[]>(selectedFilters);
   const searchRequestSeqRef = useRef<number>(0);
 
   userGpsRef.current = userGps;
+  activeDogRef.current = activeDog;
   activeRouteRef.current = activeRoute;
+  selectedFiltersRef.current = selectedFilters;
+
+  const availableFilters = getFiltersForCategory(activeCategory);
+  const activeCategoryFilters = selectedFilters.filter((id) =>
+    CATEGORY_DETAIL_FILTERS[activeCategory].includes(id),
+  );
 
   const customTrails = spots.filter((spot) => spot.category === 'trail');
 
   const runKakaoSearch = useCallback(
-    async (category: SpotCategory, centerLat: number, centerLng: number) => {
+    async (
+      category: SpotCategory,
+      centerLat: number,
+      centerLng: number,
+      filters?: SpotDetailFilterId[],
+    ) => {
       const requestId = ++searchRequestSeqRef.current;
+      const effectiveFilters = filters ?? selectedFiltersRef.current;
       setPlacesLoading(true);
       setPlacesError('');
       setMapMovedFar(false);
@@ -311,6 +373,7 @@ export function MapTab({
         centerLng,
         gps.lat,
         gps.lng,
+        effectiveFilters,
       );
 
       if (requestId !== searchRequestSeqRef.current) return;
@@ -366,9 +429,9 @@ export function MapTab({
 
         const userOverlay = new kakaoMaps.CustomOverlay({
           position: initialLatLng,
-          content: createUserLocationHtml(false),
+          content: createUserLocationHtml(false, activeDogRef.current),
           xAnchor: 0.5,
-          yAnchor: 0.5,
+          yAnchor: 0.6,
           zIndex: 20,
           map,
         });
@@ -417,7 +480,7 @@ export function MapTab({
         const gpsLatLng = new kakaoMaps.LatLng(gps.lat, gps.lng);
         map.setCenter(gpsLatLng);
         userOverlay.setPosition(gpsLatLng);
-        userOverlay.setContent(createUserLocationHtml(gps.isLiveGps));
+        userOverlay.setContent(createUserLocationHtml(gps.isLiveGps, activeDogRef.current));
         circle.setPosition(gpsLatLng);
 
         const area = await reverseGeocodeArea(gps.lat, gps.lng);
@@ -526,11 +589,11 @@ export function MapTab({
     [],
   );
 
-  // Re-query Kakao Places whenever category tab changes
-  const isFirstCategoryMountRef = useRef(true);
+  // Re-query Kakao Places whenever category tab or detailed filters change
+  const isFirstSearchEffectMountRef = useRef(true);
   useEffect(() => {
-    if (isFirstCategoryMountRef.current) {
-      isFirstCategoryMountRef.current = false;
+    if (isFirstSearchEffectMountRef.current) {
+      isFirstSearchEffectMountRef.current = false;
       return;
     }
     abortOngoingRouteRequest();
@@ -546,8 +609,23 @@ export function MapTab({
     const center = map?.getCenter();
     const lat = center ? center.getLat() : userGpsRef.current.lat;
     const lng = center ? center.getLng() : userGpsRef.current.lng;
-    void runKakaoSearch(activeCategory, lat, lng);
-  }, [activeCategory, abortOngoingRouteRequest, clearRoutePolylineOverlays, runKakaoSearch]);
+    void runKakaoSearch(activeCategory, lat, lng, selectedFilters);
+  }, [
+    activeCategory,
+    selectedFilters,
+    abortOngoingRouteRequest,
+    clearRoutePolylineOverlays,
+    runKakaoSearch,
+  ]);
+
+  // Keep user location marker synced with active dog character customization
+  useEffect(() => {
+    if (userOverlayRef.current) {
+      userOverlayRef.current.setContent(
+        createUserLocationHtml(userGpsRef.current.isLiveGps, activeDog),
+      );
+    }
+  }, [activeDog, userGps.isLiveGps]);
 
   // Relayout Kakao Map when returning from another sub-tab
   useEffect(() => {
@@ -720,7 +798,9 @@ export function MapTab({
     if (map && kakaoMaps) {
       const gpsLatLng = new kakaoMaps.LatLng(gps.lat, gps.lng);
       userOverlayRef.current?.setPosition(gpsLatLng);
-      userOverlayRef.current?.setContent(createUserLocationHtml(gps.isLiveGps));
+      userOverlayRef.current?.setContent(
+        createUserLocationHtml(gps.isLiveGps, activeDogRef.current),
+      );
       radiusCircleRef.current?.setPosition(gpsLatLng);
       map.panTo(gpsLatLng);
     }
@@ -730,7 +810,7 @@ export function MapTab({
       clearRoutePolylineOverlays();
       setSelectedPlace(null);
       setRouteError('');
-      await runKakaoSearch(activeCategory, gps.lat, gps.lng);
+      await runKakaoSearch(activeCategory, gps.lat, gps.lng, selectedFiltersRef.current);
     }
   };
 
@@ -742,7 +822,26 @@ export function MapTab({
     clearRoutePolylineOverlays();
     setSelectedPlace(null);
     setRouteError('');
-    void runKakaoSearch(activeCategory, center.getLat(), center.getLng());
+    void runKakaoSearch(
+      activeCategory,
+      center.getLat(),
+      center.getLng(),
+      selectedFiltersRef.current,
+    );
+  };
+
+  const handleToggleDetailFilter = (filterId: SpotDetailFilterId) => {
+    playPopSound();
+    setSelectedFilters((prev) =>
+      prev.includes(filterId)
+        ? prev.filter((id) => id !== filterId)
+        : [...prev, filterId],
+    );
+  };
+
+  const handleResetDetailFilters = () => {
+    playPopSound();
+    setSelectedFilters([]);
   };
 
   useEffect(() => {
@@ -973,7 +1072,11 @@ export function MapTab({
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => {
+                      const allowed = CATEGORY_DETAIL_FILTERS[tab.id];
                       setActiveCategory(tab.id);
+                      setSelectedFilters((prev) =>
+                        prev.filter((id) => allowed.includes(id)),
+                      );
                       void reportAnonymousWalkLog({
                         temperature: currentTempC,
                         duration: null,
@@ -993,6 +1096,51 @@ export function MapTab({
               })}
             </div>
 
+            {/* 1-2. Category-Specific Detailed Filter Chips (hidden for park/trail tab) */}
+            {availableFilters.length > 0 && (
+              <div
+                role="group"
+                aria-label="상세 조건 필터"
+                className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+              >
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/75 backdrop-blur-sm border border-[#EAE0D4] text-[11px] font-bold text-[#6B6058] whitespace-nowrap shrink-0">
+                  <SlidersHorizontal size={11} className="text-[#E87A54]" aria-hidden="true" />
+                  <span>상세 조건</span>
+                </span>
+
+                {activeCategoryFilters.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetDetailFilters}
+                    className="min-h-[34px] px-2.5 py-1 rounded-xl bg-[#2D2622] hover:bg-[#1F1A17] text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-xs"
+                  >
+                    <RotateCcw size={11} aria-hidden="true" />
+                    <span>초기화 ({activeCategoryFilters.length})</span>
+                  </button>
+                )}
+
+                {availableFilters.map((filter) => {
+                  const isSelected = selectedFilters.includes(filter.id);
+                  return (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => handleToggleDetailFilter(filter.id)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap shrink-0 inline-flex items-center gap-1 backdrop-blur-sm ${
+                        isSelected
+                          ? 'bg-[#356F4B] border-[#356F4B] text-white shadow-xs'
+                          : 'bg-white/75 border-[#E6DCD0] text-[#4A4039] hover:border-[#356F4B]/60 hover:bg-white'
+                      }`}
+                    >
+                      <span aria-hidden="true">{filter.emoji}</span>
+                      <span>{filter.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-[#6B6058]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
@@ -1011,8 +1159,10 @@ export function MapTab({
 
               <span className="font-semibold text-[#574D46] tabular-nums shrink-0">
                 {placesLoading
-                  ? `카카오맵 "${KAKAO_CATEGORY_KEYWORDS[activeCategory]}" 검색 중...`
-                  : `반경 3km · ${places.length}곳 (카카오맵)`}
+                  ? `카카오맵 "${getSmartSearchDisplayKeyword(activeCategory, activeCategoryFilters)}" 검색 중...`
+                  : activeCategoryFilters.length > 0
+                    ? `"${getSmartSearchDisplayKeyword(activeCategory, activeCategoryFilters)}" · ${places.length}곳`
+                    : `반경 3km · ${places.length}곳 (카카오맵)`}
               </span>
             </div>
           </div>
@@ -1147,7 +1297,7 @@ export function MapTab({
                 aria-label="내 위치로 돌아가기"
                 className={`absolute right-3 z-20 min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border border-[#DCE6F5] hover:border-[#2563EB] text-xs font-bold text-[#1D4ED8] shadow-lg transition-all flex items-center gap-1.5 whitespace-nowrap disabled:opacity-70 ${
                   selectedPlace && !activeRoute
-                    ? 'bottom-[284px] sm:bottom-[268px]'
+                    ? 'bottom-[332px] sm:bottom-[312px]'
                     : 'bottom-4'
                 }`}
               >
@@ -1177,6 +1327,24 @@ export function MapTab({
                     className="w-10 h-1 rounded-full bg-[#E3D8CA] mx-auto mb-2.5"
                   />
 
+                  {/* Pastel Pet-Friendly Condition Badges at Top of Store Card */}
+                  {selectedPlace.conditionBadges.length > 0 && (
+                    <div
+                      aria-label="매장 동반 조건 배지"
+                      className="flex flex-wrap items-center gap-1.5 mb-2.5"
+                    >
+                      {selectedPlace.conditionBadges.map((badge) => (
+                        <span
+                          key={badge.id}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap ${CONDITION_BADGE_TONES[badge.tone]}`}
+                        >
+                          <span aria-hidden="true">{badge.emoji}</span>
+                          <span>{badge.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       {/* Title + Subcategory Badge + Distance */}
@@ -1194,6 +1362,12 @@ export function MapTab({
                           {selectedPlace.distanceLabel}
                         </span>
                       </div>
+
+                      {selectedPlace.featureTags.length > 0 && (
+                        <p className="text-[11px] font-semibold text-[#356F4B] truncate">
+                          {selectedPlace.featureTags.join(' ')}
+                        </p>
+                      )}
 
                       {/* Address + Copy Icon Button */}
                       {(() => {
