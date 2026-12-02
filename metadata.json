@@ -1,0 +1,8 @@
+{
+  "name": "Remix 마이포우 - 반려견 산책 도우미",
+  "description": "기온과 반려견 크기에 맞춘 산책 복장 추천, 연속 산책 일지, 다견 프로필 관리를 제공하는 따뜻한 파스텔 톤의 반려견 산책 도우미 앱입니다.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,212 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: #FBF8F4;
+    color: #2D2622;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    background-color: #FBF8F4;
+    color: #2D2622;
+    line-height: 1.6;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom range slider for warm pastel aesthetic */
+input[type="range"].pastel-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  outline: none;
+}
+
+input[type="range"].pastel-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 3px solid #E87A54;
+  box-shadow: 0 2px 8px rgba(45, 38, 34, 0.16);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].pastel-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type="range"].pastel-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 3px solid #E87A54;
+  box-shadow: 0 2px 8px rgba(45, 38, 34, 0.16);
+  cursor: pointer;
+}
+
+@keyframes pawwalk-draw-route {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.pawwalk-route-animate {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: pawwalk-draw-route 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pawwalk-heart-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.35) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(calc(var(--tx, 0px) * 0.25), calc(var(--ty, -60px) * 0.25), 0)
+      scale(1.12) rotate(var(--rot, 0deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 0px), var(--ty, -120px), 0) scale(0.75)
+      rotate(calc(var(--rot, 0deg) * 1.4));
+  }
+}
+
+.pawwalk-heart-particle {
+  animation: pawwalk-heart-burst 1.9s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes pawwalk-celebration-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.pawwalk-celebration-card {
+  animation: pawwalk-celebration-pop 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pawwalk-location-ripple {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(-50%, -50%, 0) scale(0.55);
+  }
+  75% {
+    opacity: 0.16;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(2.4);
+  }
+}
+
+.pawwalk-location-pulse {
+  animation: pawwalk-location-ripple 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.pawwalk-location-pulse-delayed {
+  animation: pawwalk-location-ripple 2.4s cubic-bezier(0.16, 1, 0.3, 1) 1.2s infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes pawwalk-location-zone-breathe {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: translate3d(-50%, -50%, 0) scale(0.94);
+  }
+  50% {
+    opacity: 0.85;
+    transform: translate3d(-50%, -50%, 0) scale(1.06);
+  }
+}
+
+.pawwalk-location-aura {
+  animation: pawwalk-location-zone-breathe 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes pawwalk-trail-glow {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+@keyframes pawwalk-trail-glow-strong {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 0.76;
+  }
+}
+
+.pawwalk-trail-pulse {
+  animation: pawwalk-trail-glow 2.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.pawwalk-trail-pulse-strong {
+  animation: pawwalk-trail-glow-strong 1.9s ease-in-out infinite;
+  will-change: opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes pawwalk-gps-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.85;
+  }
+  75% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.pawwalk-gps-ring-anim {
+  animation: pawwalk-gps-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
