@@ -32,7 +32,7 @@ function resolveProjectRefFromAnonJwt(token: string): string | null {
   }
 }
 
-function getSupabaseConfig(): {url: string; anonKey: string} | null {
+export function getSupabaseConfig(): {url: string; anonKey: string} | null {
   try {
     const rawUrl =
       (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||

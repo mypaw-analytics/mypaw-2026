@@ -2,16 +2,21 @@ import {
   ChevronRight,
   ExternalLink,
   Heart,
+  Package,
   ShoppingBag,
   Sparkles,
+  Tag,
   Thermometer,
 } from 'lucide-react';
+import {useEffect, useState} from 'react';
 import {DogProfile, WeatherCondition} from '../types';
 import {calculateDogAgeInfo} from '../utils/dogCare';
 import {
   MAPO_STORE_PRODUCTS,
   STORE_CATEGORIES,
   StoreFilterCategory,
+  StoreProduct,
+  fetchStoreProductsFromSupabase,
   getStoreProductHref,
 } from '../utils/storeProducts';
 import {DogAvatar} from './DogAvatar';
@@ -39,6 +44,34 @@ export function StoreTab({
   favoriteIds,
   onToggleFavorite,
 }: StoreTabProps) {
+  const [products, setProducts] = useState<StoreProduct[]>(MAPO_STORE_PRODUCTS);
+  const [isLoading, setIsLoading] = useState(true);
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
+  const [bannerCropIds, setBannerCropIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadLiveProducts() {
+      setIsLoading(true);
+      const remoteProducts = await fetchStoreProductsFromSupabase(controller.signal);
+      if (controller.signal.aborted) return;
+
+      if (remoteProducts && remoteProducts.length > 0) {
+        setProducts(remoteProducts);
+      } else {
+        setProducts(MAPO_STORE_PRODUCTS);
+      }
+      setIsLoading(false);
+    }
+
+    void loadLiveProducts();
+
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
   const activeDog = dogs.find((d) => d.id === selectedDogId) ?? dogs[0] ?? null;
   const ageInfo = activeDog
     ? calculateDogAgeInfo(activeDog.birthDate, activeDog.ageYears ?? 3)
@@ -55,7 +88,7 @@ export function StoreTab({
       ? `기온 ${tempC}°C의 더운 날씨에는 체온을 식혀주는 쿨링 웨어와 휴대용 급수 물병이 필수예요.`
       : `산책하기 좋은 ${tempC}°C 날씨예요. 데일리 영양 간식과 관절·장 건강 영양제를 둘러보세요.`;
 
-  const filteredProducts = MAPO_STORE_PRODUCTS.filter((product) => {
+  const filteredProducts = products.filter((product) => {
     if (activeCategory === 'all') return true;
     if (activeCategory === 'favorites') return favoriteIds.includes(product.id);
     return product.category === activeCategory;
@@ -186,7 +219,30 @@ export function StoreTab({
       </div>
 
       {/* 3. 2-Column Product Grid */}
-      {filteredProducts.length === 0 ? (
+      {isLoading ? (
+        <div
+          aria-label="상품 목록을 불러오는 중"
+          className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+        >
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-3xl border border-[#EFE7DD] p-3.5 sm:p-4 space-y-3 animate-pulse"
+            >
+              <div className="w-full h-48 rounded-2xl bg-[#F3ECE4]" />
+              <div className="space-y-2">
+                <div className="h-4 w-20 rounded-lg bg-[#F3ECE4]" />
+                <div className="h-4 w-full rounded bg-[#F3ECE4]" />
+                <div className="h-3 w-3/4 rounded bg-[#F6F0E9]" />
+              </div>
+              <div className="pt-2 border-t border-[#F4ECE3] space-y-2">
+                <div className="h-5 w-24 rounded-lg bg-[#F3ECE4]" />
+                <div className="h-9 w-full rounded-xl bg-[#F3ECE4]" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredProducts.length === 0 ? (
         <section className="bg-white rounded-3xl border border-[#EFE7DD] p-8 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#FFF0EB] text-[#C84B31] flex items-center justify-center mx-auto">
             <Heart size={22} aria-hidden="true" />
@@ -223,18 +279,57 @@ export function StoreTab({
                 }`}
               >
                 <div className="space-y-2.5">
-                  {/* Thumbnail + Favorite Heart */}
+                  {/* Thumbnail (Tall h-48 Product Photo Frame or Gray '상품 준비중' Placeholder) + Favorite Heart */}
                   <div className="relative">
-                    <div
-                      className={`w-full h-24 sm:h-28 rounded-2xl ${product.thumbnailBg} border border-[#EFE7DD]/70 flex items-center justify-center`}
-                    >
-                      <span
-                        className="text-4xl sm:text-[42px] select-none"
-                        role="img"
-                        aria-label={product.name}
-                      >
-                        {product.thumbnailEmoji}
-                      </span>
+                    <div className="w-full h-48 rounded-2xl border border-[#EFE7DD]/80 bg-white overflow-hidden relative flex items-center justify-center">
+                      {product.imageUrl.trim().length > 0 && !failedImageIds[product.id] ? (
+                        (() => {
+                          const isVerticalBanner =
+                            bannerCropIds[product.id] ??
+                            /coupangcdn\.com.*\/banner\//i.test(product.imageUrl);
+
+                          return (
+                            <img
+                              src={product.imageUrl}
+                              alt={product.name}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onLoad={(e) => {
+                                const img = e.currentTarget;
+                                const isTallPortrait =
+                                  img.naturalWidth > 0 &&
+                                  img.naturalHeight >= img.naturalWidth * 1.35;
+                                setBannerCropIds((prev) =>
+                                  prev[product.id] === isTallPortrait
+                                    ? prev
+                                    : {...prev, [product.id]: isTallPortrait},
+                                );
+                              }}
+                              onError={() =>
+                                setFailedImageIds((prev) => ({
+                                  ...prev,
+                                  [product.id]: true,
+                                }))
+                              }
+                              className={
+                                isVerticalBanner
+                                  ? 'absolute top-0 left-1/2 -translate-x-1/2 -translate-y-[12%] w-[160%] max-w-none h-[216%] object-contain object-top bg-white'
+                                  : 'w-full h-full object-cover bg-white'
+                              }
+                            />
+                          );
+                        })()
+                      ) : (
+                        <div
+                          aria-label={`${product.name} 상품 이미지 준비중`}
+                          className="w-full h-full bg-[#F3F4F6] flex flex-col items-center justify-center gap-1.5 px-2 text-[#9CA3AF]"
+                        >
+                          <Package size={28} strokeWidth={1.75} aria-hidden="true" />
+                          <span className="text-[11px] font-semibold text-[#6B7280]">
+                            상품 준비중
+                          </span>
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -246,10 +341,10 @@ export function StoreTab({
                           : `${product.name} 찜하기`
                       }
                       aria-pressed={isFavorited}
-                      className={`absolute top-2 right-2 w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-xs ${
+                      className={`absolute top-2 right-2 z-10 w-9 h-9 rounded-full border bg-white/80 backdrop-blur-sm shadow-sm flex items-center justify-center transition-colors ${
                         isFavorited
-                          ? 'bg-[#FFF0EB] border-[#F3BFA9] text-[#D9483B]'
-                          : 'bg-white/90 border-[#E5DDD3] text-[#8E8279] hover:text-[#D9483B]'
+                          ? 'border-[#F3BFA9] text-[#D9483B]'
+                          : 'border-[#E5DDD3]/90 text-[#6B6058] hover:text-[#D9483B]'
                       }`}
                     >
                       <Heart
@@ -260,7 +355,7 @@ export function StoreTab({
                     </button>
 
                     {isWeatherMatch && (
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-[#E87A54] text-white text-[10px] font-bold shadow-xs">
+                      <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-lg bg-[#E87A54] text-white text-[10px] font-bold shadow-xs">
                         오늘 날씨 추천
                       </span>
                     )}
@@ -272,27 +367,44 @@ export function StoreTab({
                       <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[#FFF6EE] border border-[#F2DFCD] text-[10px] sm:text-[10.5px] font-bold text-[#C85A32] whitespace-nowrap">
                         {product.badge}
                       </span>
-                      <span className="text-[10px] font-semibold text-[#8E8279] tabular-nums whitespace-nowrap">
-                        {product.reviewCountLabel}
-                      </span>
+                      {product.reviewCountLabel && (
+                        <span className="text-[10px] font-semibold text-[#8E8279] tabular-nums whitespace-nowrap">
+                          {product.reviewCountLabel}
+                        </span>
+                      )}
                     </div>
                     <h3 className="text-xs sm:text-sm font-bold text-[#2D2622] leading-snug line-clamp-2">
                       {product.name}
                     </h3>
-                    <p className="text-[11px] text-[#7A6F67] leading-snug line-clamp-2">
-                      {product.review}
-                    </p>
+                    {product.review && (
+                      <p className="text-[11px] text-[#7A6F67] leading-snug line-clamp-2">
+                        {product.review}
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                {/* Price + CTA Link */}
-                <div className="space-y-2 pt-1 border-t border-[#F4ECE3]">
-                  <div className="flex items-baseline justify-between gap-1">
-                    <span className="text-[10.5px] text-[#8E8279] font-medium">참고가</span>
-                    <span className="text-sm sm:text-base font-extrabold text-[#2D2622] tabular-nums">
-                      {product.priceText}
-                    </span>
-                  </div>
+                {/* Price / Live Discount Info + CTA Link */}
+                <div className="space-y-2 pt-1.5 border-t border-[#F4ECE3]">
+                  {product.priceText && product.priceText.trim().length > 0 ? (
+                    <div className="flex items-baseline justify-between gap-1">
+                      <span className="text-[10.5px] text-[#8E8279] font-medium">참고가</span>
+                      <span className="text-sm sm:text-base font-extrabold text-[#2D2622] tabular-nums">
+                        {product.priceText}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1 min-h-[24px]">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FFF6EE] border border-[#F2DFCD] text-[11px] font-bold text-[#C85A32] whitespace-nowrap">
+                        <Tag size={11} aria-hidden="true" />
+                        <span>
+                          {product.affiliateUrl.trim().length > 0
+                            ? '쿠팡 실시간 할인가'
+                            : '최저가 혜택 확인'}
+                        </span>
+                      </span>
+                    </div>
+                  )}
 
                   <a
                     href={productHref}
@@ -314,9 +426,9 @@ export function StoreTab({
       )}
 
       {/* 4. Affiliate Disclosure Footer */}
-      <footer className="rounded-2xl bg-[#F5EFE8]/75 border border-[#EAE0D4] px-4 py-3 text-center">
-        <p className="text-[11px] text-[#7A6F67] leading-relaxed">
-          일부 상품 링크는 제휴 마케팅 활동의 일환으로 일정액의 수수료를 제공받을 수 있습니다
+      <footer className="rounded-2xl bg-[#F5EFE8] border border-[#E5D9CB] px-4 py-3.5 text-center">
+        <p className="text-[11.5px] sm:text-xs font-medium text-[#4A4039] leading-relaxed">
+          이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.
         </p>
       </footer>
     </div>
