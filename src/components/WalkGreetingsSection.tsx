@@ -4,6 +4,7 @@ import {IncomingWalkGreeting, WalkBuddyPlan, WalkGreeting} from '../types';
 import {buildNeighborWalkPlans} from '../utils/walkBuddies';
 import {DogAvatar} from './DogAvatar';
 import type {FocusGreetingSignal} from './WalkFriendsSection';
+import SampleBadge from './SampleBadge';
 
 interface WalkGreetingsSectionProps {
   dongName?: string;
@@ -140,6 +141,7 @@ export function WalkGreetingsSection({
                           <span className="text-[11px] font-semibold text-[#496F57]">
                             익명 · {item.fromAlias}
                           </span>
+                          {item.isSample !== false && <SampleBadge />}
                           {isHighlighted && (
                             <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#356F4B] text-white text-[10px] font-bold animate-pulse">
                               <Sparkles size={10} aria-hidden="true" />
@@ -253,6 +255,11 @@ export function WalkGreetingsSection({
                         {targetNeighbor
                           ? `${targetNeighbor.dogName} (${targetNeighbor.dogBreed}) · ${targetNeighbor.anonymousAlias}`
                           : '이웃 산책 친구'}
+                        {targetNeighbor?.isSample && (
+                          <span className="ml-1 align-middle">
+                            <SampleBadge />
+                          </span>
+                        )}
                       </p>
                       {targetNeighbor && (
                         <p className="text-[11px] text-[#6B6058] tabular-nums">

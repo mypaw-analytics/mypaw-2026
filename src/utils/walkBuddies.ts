@@ -96,7 +96,7 @@ function addMinutesToCurrentRounded(offsetMinutes: number): string {
 export function buildNeighborWalkPlans(dongName?: string): WalkBuddyPlan[] {
   const area = dongName?.trim() || '우리 동네';
 
-  return [
+  const plans: WalkBuddyPlan[] = [
     {
       id: 'neighbor-buddy-1',
       anonymousAlias: '노을산책러 #17',
@@ -217,4 +217,7 @@ export function buildNeighborWalkPlans(dongName?: string): WalkBuddyPlan[] {
       createdAt: new Date().toISOString(),
     },
   ];
+
+  // 아직 실제 이웃 데이터가 없어 예시로 표시합니다.
+  return plans.map((plan) => ({...plan, isSample: true}));
 }

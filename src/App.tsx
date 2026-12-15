@@ -415,6 +415,7 @@ export default function App() {
         receivedAt: new Date().toISOString(),
         read: false,
         accepted: false,
+        isSample: true,
       };
 
       setIncomingGreetings((prev) => {
@@ -423,7 +424,7 @@ export default function App() {
         return next;
       });
 
-      const title = `${neighbor.anonymousAlias}님이 산책 인사를 보냈어요!`;
+      const title = `[예시] ${neighbor.anonymousAlias}님이 산책 인사를 보냈어요!`;
       const body = `${neighbor.dogName}(${neighbor.dogBreed}) · “${presetMessage}”`;
 
       setPushBanner({

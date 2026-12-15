@@ -28,6 +28,8 @@ export interface WeeklyRankEntry {
   totalDistanceKm: number;
   score: number;
   isMe: boolean;
+  /** 실제 사용자가 아닌 예시 이웃 */
+  isSample?: boolean;
 }
 
 function getCurrentWeekBounds(): {start: string; end: string} {
@@ -147,7 +149,7 @@ export function buildWeeklyLeaderboard(
       : '반려견 산책 메이트';
 
   const rawEntries: Omit<WeeklyRankEntry, 'rank'>[] = [
-    ...NEIGHBOR_PEERS.map((p) => ({...p, isMe: false})),
+    ...NEIGHBOR_PEERS.map((p) => ({...p, isMe: false, isSample: true})),
     {
       id: 'me',
       nickname: myNickname.trim() || '우리집 견주',

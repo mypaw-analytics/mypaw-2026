@@ -183,6 +183,8 @@ export interface WalkBuddyPlan {
   temperamentTags: string[];
   note: string;
   isMine: boolean;
+  /** 실제 사용자가 아닌 예시 데이터 */
+  isSample?: boolean;
   createdAt: string;
 }
 
@@ -204,4 +206,6 @@ export interface IncomingWalkGreeting {
   receivedAt: string;
   read: boolean;
   accepted?: boolean;
+  /** 실제 사용자가 아닌 예시 인사 (미지정 시 예시로 간주) */
+  isSample?: boolean;
 }

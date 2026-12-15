@@ -38,6 +38,7 @@ import {
   timeToMinutes,
 } from '../utils/walkBuddies';
 import {DogAvatar} from './DogAvatar';
+import SampleBadge from './SampleBadge';
 
 export interface FocusGreetingSignal {
   id?: string;
@@ -1046,6 +1047,7 @@ export function WalkFriendsSection({
                             <span className="text-[11px] font-semibold text-[#7A6F67]">
                               익명 · {neighbor.anonymousAlias}
                             </span>
+                            {neighbor.isSample && <SampleBadge />}
                             {neighbor.isExactSize && (
                               <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#EEF6F0] text-[#225536] text-[10px] font-bold">
                                 🐾 같은 체급

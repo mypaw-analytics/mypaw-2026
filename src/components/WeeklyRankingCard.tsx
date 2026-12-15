@@ -3,6 +3,7 @@ import {FormEvent, useState} from 'react';
 import {DogProfile, WalkLog} from '../types';
 import {buildWeeklyLeaderboard} from '../utils/walkRanking';
 import {DogAvatar} from './DogAvatar';
+import SampleBadge from './SampleBadge';
 
 interface WeeklyRankingCardProps {
   logs: WalkLog[];
@@ -182,6 +183,11 @@ export function WeeklyRankingCard({
       </div>
 
       {/* Leaderboard List */}
+      {entries.some((e) => e.isSample) && (
+        <p className="text-[11px] text-[#7A6F67] px-1">
+          이웃 순위는 예시예요. 실제 이웃 랭킹은 곧 열릴 예정이에요!
+        </p>
+      )}
       <div className="space-y-2.5">
         {entries.map((entry) => (
           <div
@@ -213,6 +219,7 @@ export function WeeklyRankingCard({
                       · 나
                     </span>
                   )}
+                  {entry.isSample && <SampleBadge />}
                 </div>
                 <p className="text-xs text-[#7A6F67] truncate tabular-nums">
                   {entry.dogLabel} · {entry.walkCount}회 · {entry.totalMinutes}분 ·{' '}
