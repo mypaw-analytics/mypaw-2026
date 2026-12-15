@@ -1064,13 +1064,16 @@ export function LiveWalkTrackerModal({
         overflow: 'hidden',
       }}
     >
+      {/* 주의: <header>/<footer> 태그를 쓰면 앱 빌더(AppMySite)의 '웹사이트 헤더/푸터 숨기기'에 같이 숨겨져요. div 유지 */}
       {/* 1. First Block: Top Dedicated Box (flex-shrink: 0, white background, sibling above map) */}
-      <header
+      <div
         style={{
           flexShrink: 0,
           width: '100%',
           background: '#ffffff',
           padding: '12px',
+          // 아이폰 노치/상태바 아래로 숨지 않도록 안전 영역만큼 띄움
+          paddingTop: 'calc(12px + env(safe-area-inset-top, 0px))',
           borderBottom: '1px solid #f1f5f9',
         }}
       >
@@ -1188,7 +1191,7 @@ export function LiveWalkTrackerModal({
             </span>
           )}
         </div>
-      </header>
+      </div>
 
       {/* 2. Second Block: Middle Kakao Map Viewport (flex: 1 1 0%, minHeight: 0, isolated from top/bottom blocks) */}
       <div
@@ -1378,12 +1381,14 @@ export function LiveWalkTrackerModal({
       </div>
 
       {/* 3. Third Block: Bottom Dedicated Button Box (flex-shrink: 0, white background, sibling below map) */}
-      <footer
+      <div
         style={{
           flexShrink: 0,
           width: '100%',
           background: '#ffffff',
           padding: '14px 16px 24px 16px',
+          // 아이폰 홈 바에 버튼이 가리지 않도록 안전 영역만큼 띄움
+          paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
           borderTop: '1px solid #f1f5f9',
         }}
       >
@@ -1414,7 +1419,7 @@ export function LiveWalkTrackerModal({
             <span>⏹️ 산책 종료 및 저장</span>
           </button>
         </div>
-      </footer>
+      </div>
     </div>,
     document.body,
   );

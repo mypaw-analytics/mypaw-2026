@@ -381,7 +381,7 @@ export function DogsTab({
             className="w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-2xl bg-[#FBF8F4] sm:bg-white sm:rounded-3xl sm:border sm:border-[#EFE7DD] sm:shadow-2xl flex flex-col overflow-hidden"
           >
             {/* Sticky Modal Header */}
-            <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#EFE7DD] px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+            <div className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#EFE7DD] px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setIsFormOpen(false)}
@@ -404,7 +404,7 @@ export function DogsTab({
               >
                 <X size={18} />
               </button>
-            </header>
+            </div>
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-white">
 

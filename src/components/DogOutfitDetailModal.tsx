@@ -55,7 +55,7 @@ export function DogOutfitDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Sticky Header with Back Button (<) */}
-        <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#EFE7DD] px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+        <div className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#EFE7DD] px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -75,7 +75,7 @@ export function DogOutfitDetailModal({
               {weather.tempC}°C
             </span>
           </div>
-        </header>
+        </div>
 
         {/* Scrollable Detail Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 pb-8">
