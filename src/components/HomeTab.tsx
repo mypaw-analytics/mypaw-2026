@@ -71,6 +71,7 @@ import {
   WalkCelebrationPayload,
 } from './WalkCelebrationEffect';
 import {WalkGoalCard} from './WalkGoalCard';
+import {InstallAppCard} from './InstallAppCard';
 
 interface HomeTabProps {
   dogs: DogProfile[];
@@ -1405,6 +1406,9 @@ export function HomeTab({
       </section>
 
       {/* 4. Walk Goal Card at the very bottom of Home */}
+      {/* 홈 화면 추가 안내 (직접 기록한 첫 산책 이후, 모바일에서만) */}
+      <InstallAppCard hasWalkLogs={logs.some((log) => !log.id.startsWith('log-sample-'))} />
+
       <WalkGoalCard goal={walkGoal} logs={logs} onUpdateGoal={onUpdateWalkGoal} />
 
       {/* Monthly Walk Calendar Modal (Heart checkmarks only) */}
