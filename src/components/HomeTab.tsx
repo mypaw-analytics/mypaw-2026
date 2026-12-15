@@ -781,6 +781,29 @@ export function HomeTab({
         </div>
       </div>
 
+      {/* 첫 방문 환영 카드: 등록된 반려견이 없을 때 맨 위에 보여줘요 */}
+      {dogs.length === 0 && (
+        <section className="rounded-3xl bg-gradient-to-br from-[#FFF3EA] to-[#FDF8F2] border border-[#F2DFCD] p-5 sm:p-6 text-center space-y-3 shadow-sm">
+          <div className="text-3xl" aria-hidden="true">🐾</div>
+          <div className="space-y-1">
+            <p className="text-base font-bold text-[#2D2622]">마이포우에 오신 걸 환영해요!</p>
+            <p className="text-sm text-[#6B6058] leading-relaxed">
+              우리 아이를 먼저 등록해 주세요.
+              <br />
+              체구와 털 길이에 맞춰 오늘 날씨에 맞는 산책 옷을 추천해 드릴게요.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onNavigateToDogs}
+            className="min-h-[46px] px-6 py-2.5 rounded-2xl bg-[#E87A54] hover:bg-[#D96943] text-white text-sm font-bold transition-colors"
+          >
+            우리 아이 등록하기
+          </button>
+          <p className="text-[11px] text-[#9A8E85]">가입 없이 바로 시작할 수 있어요</p>
+        </section>
+      )}
+
       {/* 1. Compact Top 7-Day Streak Strip with Active Dog Character Greeting */}
       <HomeStreakStrip
         logs={logs}

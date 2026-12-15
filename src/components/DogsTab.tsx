@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {ChangeEvent, FormEvent, useState} from 'react';
+import {ChangeEvent, FormEvent, useEffect, useState} from 'react';
 import {
   BREEDS_BY_SIZE,
   COAT_LENGTHS,
@@ -60,6 +60,9 @@ interface DogsTabProps {
   onCompleteDogCare: (dogId: string, taskId: DogCareTaskId, completedDate?: string) => void;
   onUpdateDogCareCycle: (dogId: string, taskId: DogCareTaskId, cycleDays: number | null) => void;
   onOpenStoreCategory?: (category: StoreFilterCategory, dogId?: string) => void;
+  /** true면 탭에 들어오자마자 반려견 등록 창을 열어요 (첫 방문 등록 흐름) */
+  autoOpenAddForm?: boolean;
+  onAutoOpenAddFormHandled?: () => void;
 }
 
 const LIFE_STAGE_BADGE_STYLE: Record<DogLifeStage, string> = {
@@ -82,6 +85,8 @@ export function DogsTab({
   onCompleteDogCare,
   onUpdateDogCareCycle,
   onOpenStoreCategory,
+  autoOpenAddForm,
+  onAutoOpenAddFormHandled,
 }: DogsTabProps) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -134,6 +139,14 @@ export function DogsTab({
     setConfirmDeleteInModal(false);
     setIsFormOpen(true);
   };
+
+  // 첫 방문 등록 흐름: 홈에서 '우리 아이 등록하기'를 누르고 들어오면 등록 창을 바로 열어요
+  useEffect(() => {
+    if (!autoOpenAddForm) return;
+    openAddForm();
+    onAutoOpenAddFormHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenAddForm]);
 
   const openEditForm = (dog: DogProfile) => {
     const sizeBreeds = BREEDS_BY_SIZE[dog.size];

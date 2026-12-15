@@ -135,6 +135,8 @@ export default function App() {
   const [mapSpots, setMapSpots] = useState<MapSpot[]>(() => loadMapSpots());
   const [feedPosts, setFeedPosts] = useState<WalkFeedPost[]>(() => loadFeedPosts());
   const [selectedDogId, setSelectedDogId] = useState<string | null>(() => loadSelectedDogId());
+  // 반려견이 없을 때 '등록하기'로 반려견 탭에 들어오면 등록 창을 바로 열기 위한 플래그
+  const [dogFormRequested, setDogFormRequested] = useState(false);
   const [debugStreakOffset, setDebugStreakOffset] = useState<number>(() =>
     loadDebugStreakOffset(),
   );
@@ -1051,7 +1053,10 @@ export default function App() {
             weather={weather}
             weatherLoading={weatherLoading}
             onRefreshWeather={() => void refreshLiveWeather(true)}
-            onNavigateToDogs={() => navigateToTab('dogs')}
+            onNavigateToDogs={() => {
+              if (dogs.length === 0) setDogFormRequested(true);
+              navigateToTab('dogs');
+            }}
             onOpenStoreCategory={handleOpenStoreCategory}
             onAddLog={handleAddLog}
             onAddSpot={handleAddSpot}
@@ -1139,6 +1144,8 @@ export default function App() {
             onCompleteDogCare={handleCompleteDogCare}
             onUpdateDogCareCycle={handleUpdateDogCareCycle}
             onOpenStoreCategory={handleOpenStoreCategory}
+            autoOpenAddForm={dogFormRequested}
+            onAutoOpenAddFormHandled={() => setDogFormRequested(false)}
           />
         )}
       </main>

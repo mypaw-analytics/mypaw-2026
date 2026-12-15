@@ -12,7 +12,6 @@ import {
 } from '../types';
 import {calculateDogAgeInfo, estimateBirthDateFromAge} from './dogCare';
 import {getDefaultCharacterForBreed} from './dogCharacter';
-import {PRESET_ROUTE_PATHS} from './routePath';
 import {scheduleCloudBackup} from './cloudBackup';
 
 const KEYS = {
@@ -32,6 +31,7 @@ const KEYS = {
   CARE_NOTIFIED_ALERTS: 'pawwalk_care_notified_alerts_v1',
   CARE_POPUP_DISMISSED_SIG: 'pawwalk_care_popup_dismissed_sig_v1',
   STORE_FAVORITES: 'pawwalk_store_favorites_v1',
+  SAMPLE_CLEANUP: 'pawwalk_sample_cleanup_v1',
 };
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -64,92 +64,14 @@ export function getTodayDateString(): string {
   return formatLocalDate(new Date());
 }
 
-function daysAgoDateString(daysAgo: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return formatLocalDate(d);
-}
-
-function getInitialDogs(): DogProfile[] {
-  return INITIAL_DOGS.map((dog, index) => {
-    const birthDate = dog.birthDate ?? estimateBirthDateFromAge(dog.ageYears ?? 3);
-    const computedAge = calculateDogAgeInfo(birthDate, dog.ageYears ?? 3).exactAgeYears;
-    const defaultCare =
-      index === 0
-        ? {
-            bath: daysAgoDateString(14),
-            hygiene: daysAgoDateString(10),
-            full_grooming: daysAgoDateString(44),
-          }
-        : {
-            bath: daysAgoDateString(14),
-            hygiene: daysAgoDateString(15),
-            full_grooming: daysAgoDateString(18),
-          };
-    return {
-      ...dog,
-      birthDate,
-      ageYears: computedAge,
-      careRecords: dog.careRecords ?? defaultCare,
-    };
-  });
-}
-
-function getInitialLogs(): WalkLog[] {
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const twoDaysAgo = new Date(today);
-  twoDaysAgo.setDate(today.getDate() - 2);
-
-  return [
-    {
-      id: 'log-sample-1',
-      date: formatLocalDate(today),
-      walkTime: '08:20',
-      durationMinutes: 35,
-      dogIds: ['dog-sample-1', 'dog-sample-2'],
-      routeName: '햇살 공원 둘레길',
-      routeDistanceKm: 2.1,
-      routePath: PRESET_ROUTE_PATHS['햇살 공원 둘레길'],
-      memo: '아침 햇살 받으며 공원 한 바퀴, 냄새 맡기 실컷 했어요.',
-      createdAt: today.toISOString(),
-    },
-    {
-      id: 'log-sample-2',
-      date: formatLocalDate(yesterday),
-      walkTime: '08:35',
-      durationMinutes: 40,
-      dogIds: ['dog-sample-2'],
-      routeName: '천변 나무데크 산책로',
-      routeDistanceKm: 2.6,
-      routePath: PRESET_ROUTE_PATHS['천변 나무데크 산책로'],
-      memo: '보리랑 빠른 걸음으로 산책로 완주!',
-      createdAt: yesterday.toISOString(),
-    },
-    {
-      id: 'log-sample-3',
-      date: formatLocalDate(twoDaysAgo),
-      walkTime: '18:50',
-      durationMinutes: 25,
-      dogIds: ['dog-sample-1'],
-      routeName: '동네 작은 숲길 코스',
-      routeDistanceKm: 1.4,
-      routePath: PRESET_ROUTE_PATHS['동네 작은 숲길 코스'],
-      memo: '몽이 컨디션이 좋아서 가볍게 동네 한 바퀴 돌았어요.',
-      createdAt: twoDaysAgo.toISOString(),
-    },
-  ];
-}
-
 export function ensureInitialized(): void {
   const initialized = localStorage.getItem(KEYS.INITIALIZED);
   if (!initialized) {
-    const initialDogs = getInitialDogs();
-    safeWrite(KEYS.DOGS, initialDogs);
-    safeWrite(KEYS.LOGS, getInitialLogs());
+    // 신규 사용자는 예시 강아지·예시 산책 기록 없이 빈 상태로 시작해요.
+    safeWrite(KEYS.DOGS, []);
+    safeWrite(KEYS.LOGS, []);
     safeWrite(KEYS.MAP_SPOTS, []);
-    safeWrite(KEYS.SELECTED_DOG_ID, initialDogs[0]?.id ?? null);
+    safeWrite(KEYS.SELECTED_DOG_ID, null);
     safeWrite(KEYS.DEBUG_STREAK_OFFSET, 0);
     safeWrite(KEYS.WALK_GOAL, {dailyMinutes: 30, weeklyWalks: 5});
     safeWrite(KEYS.PUSH_SETTINGS, {
@@ -158,12 +80,50 @@ export function ensureInitialized(): void {
       customTime: '08:30',
     });
     localStorage.setItem(KEYS.INITIALIZED, 'true');
+    localStorage.setItem(KEYS.SAMPLE_CLEANUP, 'true');
+  }
+  cleanupLegacySampleData();
+}
+
+/**
+ * 예전 버전에서 기본으로 깔렸던 예시 데이터를 한 번만 정리해요.
+ * - 예시 산책 기록(log-sample-*)은 모두 삭제
+ * - 예시 강아지(몽이·보리)는 이름·견종을 그대로 둔 채 실제 산책에도 쓰이지 않았을 때만 삭제
+ *   (사용자가 예시 강아지를 자기 강아지로 고쳐 쓰고 있었다면 그대로 둬요)
+ */
+function cleanupLegacySampleData(): void {
+  try {
+    if (localStorage.getItem(KEYS.SAMPLE_CLEANUP)) return;
+
+    const logs = safeRead<WalkLog[]>(KEYS.LOGS, []);
+    const realLogs = logs.filter((log) => !log.id.startsWith('log-sample-'));
+    const usedDogIds = new Set(realLogs.flatMap((log) => log.dogIds ?? []));
+
+    const dogs = safeRead<DogProfile[]>(KEYS.DOGS, []);
+    const keptDogs = dogs.filter((dog) => {
+      const sample = INITIAL_DOGS.find((s) => s.id === dog.id);
+      if (!sample) return true;
+      const untouched = dog.name === sample.name && dog.breed === sample.breed;
+      return !untouched || usedDogIds.has(dog.id);
+    });
+
+    if (realLogs.length !== logs.length) safeWrite(KEYS.LOGS, realLogs);
+    if (keptDogs.length !== dogs.length) {
+      safeWrite(KEYS.DOGS, keptDogs);
+      const selected = safeRead<string | null>(KEYS.SELECTED_DOG_ID, null);
+      if (selected && !keptDogs.some((d) => d.id === selected)) {
+        safeWrite(KEYS.SELECTED_DOG_ID, keptDogs[0]?.id ?? null);
+      }
+    }
+    localStorage.setItem(KEYS.SAMPLE_CLEANUP, 'true');
+  } catch {
+    // 정리에 실패해도 앱 사용에는 영향 없음
   }
 }
 
 export function loadDogs(): DogProfile[] {
   ensureInitialized();
-  const stored = safeRead<DogProfile[]>(KEYS.DOGS, getInitialDogs());
+  const stored = safeRead<DogProfile[]>(KEYS.DOGS, []);
   return stored.map((dog) => {
     const resolvedBirthDate =
       dog.birthDate && dog.birthDate.trim().length > 0
