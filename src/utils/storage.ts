@@ -13,6 +13,7 @@ import {
 import {calculateDogAgeInfo, estimateBirthDateFromAge} from './dogCare';
 import {getDefaultCharacterForBreed} from './dogCharacter';
 import {PRESET_ROUTE_PATHS} from './routePath';
+import {scheduleCloudBackup} from './cloudBackup';
 
 const KEYS = {
   INITIALIZED: 'pawwalk_initialized_v1',
@@ -46,6 +47,7 @@ function safeRead<T>(key: string, fallback: T): T {
 function safeWrite<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    scheduleCloudBackup();
   } catch {
     // Ignore storage quota errors gracefully
   }

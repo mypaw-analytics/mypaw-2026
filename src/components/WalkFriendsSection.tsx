@@ -805,14 +805,17 @@ export function WalkFriendsSection({
               <span className="text-[11px] font-semibold text-[#356F4B] bg-[#EEF6F0] px-2.5 py-1 rounded-lg">
                 비슷한 시간 이웃 {similarCount}마리 매칭 중
               </span>
-              <button
-                type="button"
-                onClick={() => onSimulateIncomingGreeting(myPlans[0])}
-                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#FFF3EB] hover:bg-[#FFE6D6] border border-[#F2DFCD] text-[11px] font-bold text-[#C85A32] transition-colors inline-flex items-center gap-1"
-              >
-                <BellRing size={12} aria-hidden="true" />
-                <span>받은 인사 알림 테스트</span>
-              </button>
+              {/* 개발용 테스트 버튼: 로컬 개발 환경(npm run dev)에서만 보여요 */}
+              {import.meta.env.DEV && (
+                <button
+                  type="button"
+                  onClick={() => onSimulateIncomingGreeting(myPlans[0])}
+                  className="min-h-[30px] px-2.5 py-1 rounded-lg bg-[#FFF3EB] hover:bg-[#FFE6D6] border border-[#F2DFCD] text-[11px] font-bold text-[#C85A32] transition-colors inline-flex items-center gap-1"
+                >
+                  <BellRing size={12} aria-hidden="true" />
+                  <span>받은 인사 알림 테스트</span>
+                </button>
+              )}
             </div>
           </div>
 
