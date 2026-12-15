@@ -20,6 +20,7 @@ import {
   getStoreProductHref,
 } from '../utils/storeProducts';
 import {DogAvatar} from './DogAvatar';
+import {StoreProductDetailModal} from './StoreProductDetailModal';
 
 export {MAPO_STORE_PRODUCTS};
 
@@ -48,6 +49,7 @@ export function StoreTab({
   const [isLoading, setIsLoading] = useState(true);
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const [bannerCropIds, setBannerCropIds] = useState<Record<string, boolean>>({});
+  const [detailProductId, setDetailProductId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -272,7 +274,18 @@ export function StoreTab({
             return (
               <article
                 key={product.id}
-                className={`bg-white rounded-3xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-all shadow-[0_6px_20px_-12px_rgba(45,38,34,0.14)] ${
+                role="button"
+                tabIndex={0}
+                aria-label={`${product.name} 상세 보기`}
+                onClick={() => setDetailProductId(product.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDetailProductId(product.id);
+                  }
+                }}
+                className={`cursor-pointer bg-white rounded-3xl border p-3.5 sm:p-4 flex flex-col justify-between gap-3 transition-all shadow-[0_6px_20px_-12px_rgba(45,38,34,0.14)] ${
                   isWeatherMatch
                     ? 'border-[#F0BFA2] ring-1 ring-[#F4D4BE]'
                     : 'border-[#EFE7DD] hover:border-[#E5CBB8]'
@@ -334,7 +347,10 @@ export function StoreTab({
 
                     <button
                       type="button"
-                      onClick={() => onToggleFavorite(product.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleFavorite(product.id);
+                      }}
                       aria-label={
                         isFavorited
                           ? `${product.name} 찜 해제`
@@ -412,6 +428,7 @@ export function StoreTab({
                     rel="noopener noreferrer"
                     referrerPolicy="no-referrer"
                     data-store-product={product.id}
+                    onClick={(e) => e.stopPropagation()}
                     className="w-full min-h-[38px] px-2.5 py-2 rounded-xl bg-[#E87A54] hover:bg-[#D96943] text-white text-[11.5px] sm:text-xs font-bold transition-colors flex items-center justify-center gap-1 shadow-xs whitespace-nowrap"
                   >
                     <span>최저가 보러가기</span>
@@ -431,6 +448,16 @@ export function StoreTab({
           이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.
         </p>
       </div>
+
+      {/* 상품 상세 화면 (카드를 탭하면 열림) */}
+      <StoreProductDetailModal
+        product={products.find((p) => p.id === detailProductId) ?? null}
+        activeDog={activeDog}
+        weather={weather}
+        isFavorited={detailProductId !== null && favoriteIds.includes(detailProductId)}
+        onToggleFavorite={onToggleFavorite}
+        onClose={() => setDetailProductId(null)}
+      />
     </div>
   );
 }

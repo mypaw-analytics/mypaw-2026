@@ -24,6 +24,8 @@ export interface StoreProduct {
    */
   affiliateUrl: string;
   weatherFocus?: 'cold' | 'hot' | 'mild' | 'always';
+  /** 상세 화면에 보여줄 긴 설명 (선택). Supabase의 detail 컬럼에서 읽어요. 줄바꿈 그대로 표시돼요. */
+  detail?: string;
 }
 
 export const STORE_CATEGORIES: {
@@ -429,6 +431,8 @@ export function mapSupabaseStoreProduct(
     readStringField(row, ['weather_focus', 'weatherFocus']),
   );
 
+  const detail = readStringField(row, ['detail', 'detail_text', 'details', 'long_description']);
+
   return {
     id,
     category,
@@ -441,6 +445,7 @@ export function mapSupabaseStoreProduct(
     searchKeyword,
     affiliateUrl,
     weatherFocus,
+    detail: detail || undefined,
   };
 }
 
