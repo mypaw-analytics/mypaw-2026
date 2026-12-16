@@ -20,6 +20,7 @@ import {
   COAT_LENGTHS,
   CUSTOM_BREED_OPTION,
   DOG_SIZES,
+  findBreedInfo,
   getDefaultCoatLengthForBreed,
 } from '../data/breeds';
 import {
@@ -575,6 +576,11 @@ export function DogsTab({
                 ))}
                 <option value={CUSTOM_BREED_OPTION}>{CUSTOM_BREED_OPTION}</option>
               </select>
+              {findBreedInfo(breedOption)?.weight && (
+                <p className="mt-1.5 text-[11px] text-[#8E8279]">
+                  성견 표준 체중 {findBreedInfo(breedOption)?.weight}
+                </p>
+              )}
             </div>
 
             {breedOption === CUSTOM_BREED_OPTION && (
@@ -585,7 +591,7 @@ export function DogsTab({
                 <input
                   id="dog-custom-breed"
                   type="text"
-                  placeholder="예: 꼬똥 드 툴레아, 믹스견"
+                  placeholder="예: 제주개, 베들링턴테리어"
                   value={customBreed}
                   onChange={(e) => {
                     const nextVal = e.target.value;

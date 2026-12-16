@@ -11,6 +11,7 @@ import {
   AffiliateProductKey,
   resolveAffiliateLink,
 } from './affiliateLinks';
+import {findBreedInfo} from '../data/breeds';
 import {calculateDogAgeInfo, calculateDogVetHealthStats} from './dogCare';
 import {DiscoveredPlace} from './petPlacesService';
 import {RECOMMENDED_TRAIL_PRESETS, RecommendedTrailPreset} from './routePath';
@@ -194,8 +195,11 @@ export function getWalkRecommendation(
   const weightKg = dog?.weightKg ?? 5.0;
   const breed = dog?.breed ?? '반려견';
   const coatLength = dog?.coatLength ?? '중모';
+  // 사용자가 고른 털 유형을 우선하고, 털 유형이 없는 예전 프로필만 견종 정보로 판단해요
   const isDoubleCoat =
-    coatLength === '이중모' || DOUBLE_COAT_BREEDS.some((b) => breed.includes(b));
+    coatLength === '이중모' ||
+    (!dog?.coatLength &&
+      (findBreedInfo(breed)?.coat === '이중모' || DOUBLE_COAT_BREEDS.some((b) => breed.includes(b))));
 
   // Match temperature bands using live Open-Meteo apparent temperature (체감온도)
   const matchedTemp = apparentTempC;
