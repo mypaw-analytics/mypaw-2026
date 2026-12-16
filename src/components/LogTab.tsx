@@ -50,6 +50,7 @@ import {
 import {WalkGoalCard} from './WalkGoalCard';
 import {WalkRouteDetailModal} from './WalkRouteDetailModal';
 import {WeeklyReportCard} from './WeeklyReportCard';
+import {buildWalkShareData} from '../utils/walkShareCard';
 
 export type LogSubTab = 'records' | 'league';
 
@@ -257,6 +258,7 @@ export function LogTab({
       durationMinutes: newEntryPayload.durationMinutes,
       routeName: newEntryPayload.routeName,
       streakDays: nextStreak.totalStreak,
+      share: buildWalkShareData(newEntryPayload, dogs, nextStreak.totalStreak),
     });
   };
 
@@ -286,6 +288,7 @@ export function LogTab({
       durationMinutes: payload.durationMinutes,
       routeName: payload.routeName,
       streakDays: nextStreak.totalStreak,
+      share: buildWalkShareData(payload, dogs, nextStreak.totalStreak),
     });
   };
 

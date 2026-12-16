@@ -1,11 +1,15 @@
-import {Heart, Sparkles, X} from 'lucide-react';
-import {CSSProperties, useEffect} from 'react';
+import {Heart, Share2, Sparkles, X} from 'lucide-react';
+import {CSSProperties, useEffect, useState} from 'react';
+import {WalkShareCardData} from '../utils/walkShareCard';
+import {WalkShareCardModal} from './WalkShareCardModal';
 
 export interface WalkCelebrationPayload {
   id: number;
   durationMinutes: number;
   routeName?: string;
   streakDays: number;
+  /** 있으면 '공유 카드 만들기' 버튼을 보여줘요 */
+  share?: WalkShareCardData;
 }
 
 interface WalkCelebrationEffectProps {
@@ -39,15 +43,30 @@ export function WalkCelebrationEffect({
   celebration,
   onDismiss,
 }: WalkCelebrationEffectProps) {
+  const [shareData, setShareData] = useState<WalkShareCardData | null>(null);
+
   useEffect(() => {
-    if (!celebration) return;
+    if (!celebration || shareData) return;
+    // 공유 버튼이 있으면 누를 시간을 넉넉히 줘요
     const timer = window.setTimeout(() => {
       onDismiss();
-    }, 4200);
+    }, celebration.share ? 9000 : 4200);
     return () => window.clearTimeout(timer);
-  }, [celebration, onDismiss]);
+  }, [celebration, onDismiss, shareData]);
 
   if (!celebration) return null;
+
+  if (shareData) {
+    return (
+      <WalkShareCardModal
+        data={shareData}
+        onClose={() => {
+          setShareData(null);
+          onDismiss();
+        }}
+      />
+    );
+  }
 
   return (
     <div
@@ -101,6 +120,16 @@ export function WalkCelebrationEffect({
               {celebration.routeName ? `${celebration.routeName} 완주 · ` : ''}
               현재 {celebration.streakDays}일 연속 산책 중이에요.
             </p>
+            {celebration.share && (
+              <button
+                type="button"
+                onClick={() => setShareData(celebration.share ?? null)}
+                className="mt-2.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-[#E87A54] hover:bg-[#D96943] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Share2 size={13} aria-hidden="true" />
+                <span>공유 카드 만들기</span>
+              </button>
+            )}
           </div>
 
           <button

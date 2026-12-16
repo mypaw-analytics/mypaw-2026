@@ -72,6 +72,7 @@ import {
 } from './WalkCelebrationEffect';
 import {WalkGoalCard} from './WalkGoalCard';
 import {InstallAppCard} from './InstallAppCard';
+import {buildWalkShareData} from '../utils/walkShareCard';
 
 interface HomeTabProps {
   dogs: DogProfile[];
@@ -764,6 +765,7 @@ export function HomeTab({
       durationMinutes: payload.durationMinutes,
       routeName: payload.routeName,
       streakDays: nextStreak.totalStreak,
+      share: buildWalkShareData(payload, dogs, nextStreak.totalStreak),
     });
   };
 
