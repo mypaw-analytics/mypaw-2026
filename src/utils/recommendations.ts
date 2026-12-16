@@ -84,14 +84,91 @@ export function calculateApparentTemp(tempC: number, windSpeedMs: number): numbe
   return tempC;
 }
 
-function getSizeSensitivityOffset(size: DogSize, weightKg: number): number {
-  if (size === '소형견') {
-    return weightKg < 4.5 ? -4 : -3;
+/**
+ * 추위 위험도 (1~5) — 미국 터프츠대 수의대 TACC 기상 안전 척도의 추운 날 표를 따름
+ * - 기온은 바람을 반영한 체감온도(°C)를 °F로 바꿔 표에서 찾아요.
+ * - 표의 각 온도 '이하'일 때 해당 점수를 줘요. (예: 소형견은 40°F(약 4°C) 이하부터 2점)
+ * - 조정: 초소형견 +1, 비·눈에 젖음 +2, 생후 6개월 미만 또는 노령견 +1, 이중모(털이 두꺼운 견종) −1
+ * - 점수 의미: 1 위험 없음 · 2 위험 낮음 · 3 시간에 따라 안전하지 않을 수 있음 · 4 위험 · 5 생명 위험
+ * - 방한복을 입히면 −1 (그래서 추천 화면에서 옷을 권해요)
+ */
+const TACC_COLD_TABLE: [number, number, number, number][] = [
+  // [°F 이하, 소형, 중형, 대형]
+  [50, 1, 1, 1],
+  [45, 1, 1, 1],
+  [40, 2, 1, 1],
+  [35, 2, 1, 1],
+  [30, 2, 2, 1],
+  [25, 3, 2, 1],
+  [20, 3, 3, 2],
+  [15, 3, 3, 2],
+  [10, 3, 3, 2],
+  [5, 3, 3, 2],
+  [0, 4, 3, 2],
+  [-5, 4, 3, 3],
+  [-10, 4, 4, 3],
+  [-15, 5, 4, 4],
+  [-20, 5, 4, 4],
+  [-25, 5, 5, 5],
+];
+
+export interface ColdRisk {
+  baseScore: number;
+  score: number;
+  /** 위험도를 올리거나 내린 조정 항목 (설명용) */
+  factors: string[];
+  /** 위험도를 올린 항목이 있는지 */
+  hasRaisingFactor: boolean;
+}
+
+export function getColdRisk(
+  apparentTempC: number,
+  opts: {
+    size: DogSize;
+    weightKg: number;
+    isDoubleCoat: boolean;
+    isPuppyUnder6Months: boolean;
+    isSenior: boolean;
+    isWet: boolean;
+  },
+): ColdRisk {
+  const tempF = apparentTempC * 1.8 + 32;
+  const col = opts.size === '소형견' ? 1 : opts.size === '중형견' ? 2 : 3;
+  let baseScore = 1;
+  if (tempF <= 50) {
+    // 체감온도 이하인 가장 작은 기준 온도 행을 찾음 (표보다 더 추우면 마지막 행)
+    const row =
+      [...TACC_COLD_TABLE].reverse().find(([limit]) => tempF <= limit) ??
+      TACC_COLD_TABLE[TACC_COLD_TABLE.length - 1];
+    baseScore = tempF < -25 ? 5 : row[col];
   }
-  if (size === '중형견') {
-    return -1;
+
+  // 추위 위험이 없는 날씨에는 조정 항목을 적용하지 않아요
+  if (tempF > 50) return {baseScore: 1, score: 1, factors: [], hasRaisingFactor: false};
+
+  let score = baseScore;
+  const factors: string[] = [];
+  if (opts.size === '소형견' && opts.weightKg < 4.5) {
+    score += 1;
+    factors.push('초소형견');
   }
-  return 2;
+  if (opts.isWet) {
+    score += 2;
+    factors.push('비·눈 예보');
+  }
+  if (opts.isPuppyUnder6Months) {
+    score += 1;
+    factors.push('생후 6개월 미만');
+  } else if (opts.isSenior) {
+    score += 1;
+    factors.push('노령견');
+  }
+  const hasRaisingFactor = factors.length > 0;
+  if (opts.isDoubleCoat) {
+    score -= 1;
+    factors.push('이중모는 추위에 강한 편');
+  }
+  return {baseScore, score: Math.min(5, Math.max(1, score)), factors, hasRaisingFactor};
 }
 
 export function getWalkRecommendation(
@@ -120,19 +197,8 @@ export function getWalkRecommendation(
   const isDoubleCoat =
     coatLength === '이중모' || DOUBLE_COAT_BREEDS.some((b) => breed.includes(b));
 
-  const coldOffset = getSizeSensitivityOffset(size, weightKg);
-  const coatOffset =
-    coatLength === '단모'
-      ? -2
-      : coatLength === '이중모'
-        ? 2.5
-        : coatLength === '장모' || coatLength === '곱슬모'
-          ? 1.5
-          : 0;
   // Match temperature bands using live Open-Meteo apparent temperature (체감온도)
   const matchedTemp = apparentTempC;
-  const dogPerceivedTemp =
-    matchedTemp + coldOffset + coatOffset + (isDoubleCoat && matchedTemp <= 12 ? 2 : 0);
 
   // Owner Outfit (matched against apparent temperature)
   let ownerKeyCaution = '배변봉투·물병 챙겨 여유롭게 산책';
@@ -220,78 +286,107 @@ export function getWalkRecommendation(
   let summaryTitle = '가볍고 기분 좋은 산책 시간';
   let recommendedDuration = '30~45분';
 
-  if (matchedTemp <= -2) {
-    tempBandLabel = '한파 · 체감 저온 주의';
+  // ---- 추위 위험도: 미국 터프츠대 수의대 TACC 기상 안전 척도(Tufts Animal Care and Condition) 기준 ----
+  const ageInfo = dog ? calculateDogAgeInfo(dog.birthDate, dog.ageYears ?? 3) : null;
+  const coldRisk = getColdRisk(apparentTempC, {
+    size,
+    weightKg,
+    isDoubleCoat,
+    isPuppyUnder6Months: Boolean(ageInfo && ageInfo.totalMonths < 6),
+    isSenior: ageInfo?.lifeStage === 'senior',
+    isWet: needsUmbrella,
+  });
+  const dogLabel = dog?.name ?? size;
+  const factorNote = coldRisk.factors.length > 0 ? ` (${coldRisk.factors.join(', ')})` : '';
+  const shortCoatNote =
+    (coatLength === '단모' ? ' 단모종이라 몸으로 느끼는 추위가 더 클 수 있어요.' : '') +
+    (needsUmbrella ? ' 털이 젖으면 체온을 빠르게 잃으니 우비로 몸이 젖지 않게 해주세요.' : '');
+
+  if (coldRisk.score >= 5) {
+    tempBandLabel = '극한 추위 · 실외 산책 자제';
+    tempBadgeBg = 'bg-[#FDECEA]';
+    tempBadgeText = 'text-[#B0413A]';
+    summaryTitle = '오늘은 실내 놀이로 대신해 주세요';
+    recommendedDuration = '배변만 잠깐 (5분 이내)';
+    dogOutfit = {
+      headline: '실외 산책 자제 · 실내 놀이 추천',
+      items: ['두꺼운 방한복 (배변 외출 시)', '노즈워크·터그 등 실내 놀이', '귀가 후 발 닦고 말리기'],
+      caution: `체감 ${apparentTempC}°C는 ${dogLabel}에게 생명이 위험할 수 있는 추위예요${factorNote}. 배변만 짧게 다녀오고, 떨다가 갑자기 떨림이 멈추면 저체온이 심해진 신호일 수 있으니 바로 동물병원에 연락하세요.`,
+      keyCaution: '생명 위험 수준 추위 · 배변만 짧게',
+      cautionSeverity: 'danger',
+      sensitivityLevel: '주의',
+    };
+  } else if (coldRisk.score === 4) {
+    tempBandLabel = '위험한 추위 · 짧게';
+    tempBadgeBg = 'bg-[#FDECEA]';
+    tempBadgeText = 'text-[#B0413A]';
+    summaryTitle = '방한복 입히고 꼭 필요한 만큼만 걸어요';
+    recommendedDuration = '10분 이내';
+    dogOutfit = {
+      headline: '두꺼운 방한복 필수 + 짧은 산책',
+      items: ['패딩 올인원 또는 두꺼운 패딩', '귀·목 워머', '발 보호 밤 또는 신발'],
+      caution: `체감 ${apparentTempC}°C는 ${dogLabel}에게 위험해질 수 있는 추위예요${factorNote}.${shortCoatNote} 방한복을 입혀도 오래 걷지 말고, 떨거나 발을 들면 바로 귀가하세요.`,
+      keyCaution: '위험 추위 · 방한복 필수, 10분 이내',
+      cautionSeverity: 'danger',
+      sensitivityLevel: '주의',
+    };
+  } else if (coldRisk.score === 3) {
+    tempBandLabel = '추위 주의 · 보온 필수';
     tempBadgeBg = 'bg-[#EEF5FB]';
     tempBadgeText = 'text-[#2D5E88]';
-    summaryTitle =
-      size === '소형견' ? '체감온도가 낮아 보온이 최우선이에요' : '든든하게 보온하고 짧게 다녀오세요';
-    recommendedDuration = size === '소형견' ? '10~15분' : '15~25분';
-
-    if (size === '소형견') {
-      dogOutfit = {
-        headline: '두꺼운 패딩 올인원 + 방한 워머',
-        items: ['기모/패딩 올인원', '목도리 또는 귀 워머', '발바닥 보습 밤'],
-        caution: `${dog?.name ?? '소형견'}(${weightKg.toFixed(1)}kg)은 체감온도 ${apparentTempC}°C 환경에서 체온이 빠르게 떨어져요. 떨림이 보이면 즉시 실내로 들어가세요.`,
-        keyCaution: '저체온 위험 · 떨림 보이면 즉시 귀가',
-        cautionSeverity: 'danger',
-        sensitivityLevel: '주의',
-      };
-    } else if (size === '중형견') {
-      dogOutfit = {
-        headline: '보온 패딩 조끼 & 발바닥 보호',
-        items: ['방풍 패딩 조끼', '하네스 위 아우터 착용', '산책 후 발 닦기'],
-        caution: '찬 바람이 강할 땐 체감온도가 더 내려가요. 눈·염화칼슘이 묻은 발을 꼭 닦아주세요.',
-        keyCaution: '찬바람·염화칼슘 주의 · 귀가 후 발 세척',
-        cautionSeverity: 'warning',
-        sensitivityLevel: '주의',
-      };
-    } else {
-      dogOutfit = {
-        headline: isDoubleCoat ? '방풍 조끼 또는 맨몸 + 발 보호' : '보온 플리스 조끼',
-        items: [isDoubleCoat ? '방풍 바람막이' : '기모 조끼', '발바닥 보습제'],
-        caution: '대형견은 추위에 비교적 강하지만 강풍이 부는 날엔 체온 손실과 빙판길 미끄럼을 주의하세요.',
-        keyCaution: '강풍·빙판길 미끄럼 및 체온 손실 주의',
-        cautionSeverity: 'warning',
-        sensitivityLevel: '보통',
-      };
-    }
-  } else if (matchedTemp <= 9) {
-    tempBandLabel = '쌀쌀한 체감 기온';
+    summaryTitle = '따뜻하게 입히고 짧게 다녀오세요';
+    recommendedDuration = '15~20분';
+    dogOutfit = {
+      headline: '보온 패딩 조끼나 기모 옷 필수',
+      items: ['패딩 조끼 또는 기모 후드', '발 보호 밤', '귀가 후 발 닦고 말리기'],
+      caution: `체감 ${apparentTempC}°C는 ${dogLabel}에게 오래 있으면 안전하지 않을 수 있는 추위예요${factorNote}.${shortCoatNote} 방한복을 입히면 위험도가 한 단계 내려가요.`,
+      keyCaution: '추위 주의 · 옷 입히고 짧게',
+      cautionSeverity: 'warning',
+      sensitivityLevel: '주의',
+    };
+  } else if (coldRisk.score === 2) {
+    const needsLayer = size === '소형견' || coatLength === '단모' || coldRisk.hasRaisingFactor;
+    tempBandLabel = matchedTemp <= 0 ? '영하 · 위험은 낮음' : '쌀쌀함 · 위험은 낮음';
     tempBadgeBg = 'bg-[#EEF5FB]';
     tempBadgeText = 'text-[#31638C]';
-    summaryTitle =
-      size === '소형견' ? '바람까지 감안해 따뜻하게 입혀주세요' : '상쾌하고 공기가 선선한 산책 날씨';
-    recommendedDuration = size === '소형견' ? '20~30분' : '30~45분';
-
-    if (dogPerceivedTemp <= 4 || size === '소형견') {
-      dogOutfit = {
-        headline: '따뜻한 패딩 조끼 또는 기모 후드',
-        items: ['경량 패딩 조끼', '기모 티셔츠 이너', '체온 유지용 넥워머(선택)'],
-        caution: `${size}(${weightKg.toFixed(1)}kg)은 체감온도 ${apparentTempC}°C에서 꽤 춥게 느껴요. 등 부분 보온 조끼를 입혀주세요.`,
-        keyCaution: `체감 ${apparentTempC}°C 추위 · 등 보온 필수`,
-        cautionSeverity: 'warning',
-        sensitivityLevel: '높음',
-      };
-    } else if (size === '중형견') {
-      dogOutfit = {
-        headline: '얇은 플리스 또는 바람막이 조끼',
-        items: ['가벼운 플리스 베스트', '편안한 Y형 하네스'],
-        caution: '바람을 막아주는 얇은 조끼를 입히면 걷는 동안 체온이 일정하게 유지돼요.',
-        keyCaution: '찬바람 차단 · 얇은 조끼로 체온 유지',
-        cautionSeverity: 'caution',
-        sensitivityLevel: '보통',
-      };
-    } else {
-      dogOutfit = {
-        headline: isDoubleCoat ? '맨몸 산책 권장' : '가벼운 면 티셔츠 또는 맨몸',
-        items: ['편안한 하네스', '가벼운 산책용 리드줄'],
-        caution: '대형견은 활동량이 많아 체감온도 5°C 전후에서는 맨몸 산책이 쾌적해요.',
-        keyCaution: '활동량 유지 · 바람 강한 날 컨디션 체크',
-        cautionSeverity: 'normal',
-        sensitivityLevel: '보통',
-      };
-    }
+    summaryTitle = needsLayer ? '가볍게 한 겹 입혀주면 좋아요' : '상쾌하게 걷기 좋은 날씨예요';
+    recommendedDuration =
+      matchedTemp <= -10 ? '20~30분' : size === '소형견' ? '20~30분' : '30~45분';
+    dogOutfit = needsLayer
+      ? {
+          headline: '가벼운 조끼나 기모 티셔츠',
+          items: ['경량 패딩 조끼 또는 기모 티셔츠', '편안한 하네스'],
+          caution: `체감 ${apparentTempC}°C, 위험은 낮지만 ${dogLabel}에게는 쌀쌀할 수 있어요${factorNote}.${shortCoatNote} 등을 덮는 옷 한 겹이면 충분해요.`,
+          keyCaution: '쌀쌀함 · 가벼운 옷 한 겹',
+          cautionSeverity: 'caution',
+          sensitivityLevel: '높음',
+        }
+      : {
+          headline: isDoubleCoat ? '맨몸 산책 OK' : '맨몸 또는 얇은 조끼',
+          items: ['편안한 하네스', '바람 강하면 얇은 바람막이 조끼'],
+          caution: `체감 ${apparentTempC}°C, 위험은 낮은 날씨예요. 바람이 강하거나 오래 걸을 땐 컨디션을 살펴주세요.`,
+          keyCaution: '위험 낮음 · 바람 강하면 얇은 조끼',
+          cautionSeverity: 'caution',
+          sensitivityLevel: '보통',
+        };
+  } else if (matchedTemp <= 10) {
+    const isFreezing = matchedTemp <= 0;
+    tempBandLabel = isFreezing ? '영하 · 추위 위험 낮음' : '선선함 · 추위 걱정 적음';
+    tempBadgeBg = 'bg-[#EEF6F0]';
+    tempBadgeText = 'text-[#2E6A47]';
+    summaryTitle = isFreezing
+      ? '추위에 강한 편이라 괜찮지만 빙판길은 조심하세요'
+      : '추위 걱정 없이 걷기 좋은 날씨예요';
+    recommendedDuration = size === '소형견' ? '30~40분' : '40~60분';
+    dogOutfit = {
+      headline: coatLength === '단모' && size === '소형견' ? '얇은 티셔츠 또는 맨몸' : '맨몸 산책 추천',
+      items: ['편안한 하네스', '휴대용 배변봉투', '가벼운 물병'],
+      caution: `체감 ${apparentTempC}°C는 ${dogLabel}에게 추위 위험이 거의 없는 날씨예요. 해가 지면 기온이 떨어지니 늦은 산책엔 컨디션을 살펴주세요.`,
+      keyCaution:
+        matchedTemp <= 0 ? '빙판길·염화칼슘 주의 · 귀가 후 발 닦기' : '추위 위험 낮음 · 해 진 뒤만 주의',
+      cautionSeverity: matchedTemp <= 0 ? 'caution' : 'normal',
+      sensitivityLevel: '보통',
+    };
   } else if (matchedTemp <= 21) {
     tempBandLabel = '산책 최적 기온';
     tempBadgeBg = 'bg-[#EEF6F0]';
