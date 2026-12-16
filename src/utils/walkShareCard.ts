@@ -100,6 +100,38 @@ function drawPaw(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: numbe
   }
 }
 
+// ---- 사는 곳 보호: 출발·도착 주변 가리기 ----
+export const PRIVACY_TRIM_METERS = 200;
+
+function distanceMeters(a: {lat: number; lng: number}, b: {lat: number; lng: number}): number {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * 경로의 앞뒤를 각각 trimMeters만큼 잘라내요 (운동 기록 앱의 '개인정보 보호 구역'과 같은 방식).
+ * 집에서 출발해 집으로 돌아오는 산책이라도 집 위치가 경로 끝점으로 드러나지 않아요.
+ * 잘라낸 뒤 남는 경로가 없으면 빈 배열을 돌려줘요.
+ */
+export function trimRouteEnds(
+  coords: {lat: number; lng: number}[],
+  trimMeters = PRIVACY_TRIM_METERS,
+): {lat: number; lng: number}[] {
+  if (coords.length < 2) return [];
+  const cumulative: number[] = [0];
+  for (let i = 1; i < coords.length; i += 1) {
+    cumulative.push(cumulative[i - 1] + distanceMeters(coords[i - 1], coords[i]));
+  }
+  const total = cumulative[cumulative.length - 1];
+  if (total <= trimMeters * 2 + 50) return [];
+  return coords.filter((_, i) => cumulative[i] >= trimMeters && cumulative[i] <= total - trimMeters);
+}
+
 // ---- 실제 지도 배경 (OpenStreetMap 타일) ----
 const TILE_SIZE = 256;
 const TILE_URL = (z: number, x: number, y: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
@@ -380,10 +412,10 @@ export async function drawWalkShareCard(data: WalkShareCardData): Promise<Blob> 
     Math.max(...coords.map((c) => c.lat)) - Math.min(...coords.map((c) => c.lat)) +
       (Math.max(...coords.map((c) => c.lng)) - Math.min(...coords.map((c) => c.lng))) >
       0.0002;
+  // 지도를 보여줄 땐 출발·도착 200m를 잘라낸 경로만 써요 (지도 범위도 잘라낸 경로 기준)
+  const mapCoords = data.showMap !== false ? trimRouteEnds(coords) : [];
   const map =
-    data.showMap !== false && coords.length >= 1
-      ? await renderMapBackground(coords, routeBox.w, routeBox.h)
-      : null;
+    mapCoords.length >= 2 ? await renderMapBackground(mapCoords, routeBox.w, routeBox.h) : null;
   if (map) {
     ctx.save();
     roundRect(ctx, routeBox.x, routeBox.y, routeBox.w, routeBox.h, 48);
@@ -391,7 +423,7 @@ export async function drawWalkShareCard(data: WalkShareCardData): Promise<Blob> 
     ctx.drawImage(map.canvas, routeBox.x, routeBox.y);
     strokeRoute(
       ctx,
-      coords.map((c) => {
+      mapCoords.map((c) => {
         const [x, y] = map.project(c);
         return [x + routeBox.x, y + routeBox.y] as [number, number];
       }),

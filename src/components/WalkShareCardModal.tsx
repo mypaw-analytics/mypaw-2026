@@ -143,7 +143,7 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
                 </span>
                 <br />
                 <span className="text-[#8E8279]">
-                  집 근처에서 시작한 산책이면 사는 곳이 드러날 수 있어요. 공개 계정에 올릴 땐 꺼주세요.
+                  사는 곳이 드러나지 않게 출발·도착 지점 주변 200m는 자동으로 가려요. 짧은 산책은 지도 없이 경로 모양만 보여줘요.
                 </span>
               </span>
             </label>
