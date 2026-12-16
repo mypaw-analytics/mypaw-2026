@@ -1,4 +1,4 @@
-import {Download, Loader2, Share2, X} from 'lucide-react';
+import {Download, Loader2, MapPin, Share2, X} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import {useBackHandler} from '../utils/backHistory';
 import {WalkShareCardData, drawWalkShareCard} from '../utils/walkShareCard';
@@ -19,6 +19,8 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
   const [file, setFile] = useState<File | null>(null);
   const [failed, setFailed] = useState(false);
   const [notice, setNotice] = useState('');
+  const [showMap, setShowMap] = useState(true);
+  const hasPath = Boolean(data?.pathCoords && data.pathCoords.length > 0);
 
   useEffect(() => {
     if (!data) return;
@@ -28,7 +30,7 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
     setFile(null);
     setFailed(false);
     setNotice('');
-    drawWalkShareCard(data)
+    drawWalkShareCard({...data, showMap})
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
@@ -42,7 +44,7 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [data]);
+  }, [data, showMap]);
 
   if (!data) return null;
 
@@ -69,8 +71,18 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
     }
   };
 
+  // 앱 안 브라우저(웹뷰)에서는 다운로드 대신 이미지가 새 화면으로 열려버려서, 길게 눌러 저장하도록 안내해요
+  const isInAppWebView =
+    typeof navigator !== 'undefined' &&
+    (/; wv\)/.test(navigator.userAgent) ||
+      (/iPhone|iPad|iPod/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent)));
+
   const handleSave = () => {
     if (!imageUrl) return;
+    if (isInAppWebView) {
+      setNotice('위 이미지를 길게 눌러 "이미지 저장"을 선택해 주세요.');
+      return;
+    }
     const a = document.createElement('a');
     a.href = imageUrl;
     a.download = `mypaw-walk-${Date.now()}.png`;
@@ -116,6 +128,26 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
               <Loader2 size={28} className="animate-spin text-[#E87A54]" aria-label="카드 만드는 중" />
             )}
           </div>
+          {hasPath && (
+            <label className="mt-3 flex items-start gap-2 rounded-xl bg-white border border-[#EFE7DD] px-3 py-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showMap}
+                onChange={(e) => setShowMap(e.target.checked)}
+                className="mt-0.5 accent-[#E87A54]"
+              />
+              <span className="text-xs text-[#4A4039] leading-relaxed">
+                <span className="font-bold inline-flex items-center gap-1">
+                  <MapPin size={12} className="text-[#E87A54]" aria-hidden="true" />
+                  실제 지도 보여주기
+                </span>
+                <br />
+                <span className="text-[#8E8279]">
+                  집 근처에서 시작한 산책이면 사는 곳이 드러날 수 있어요. 공개 계정에 올릴 땐 꺼주세요.
+                </span>
+              </span>
+            </label>
+          )}
           {notice && <p className="text-xs text-[#7A6F67] text-center mt-2">{notice}</p>}
         </div>
 

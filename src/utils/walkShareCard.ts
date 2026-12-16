@@ -11,6 +11,8 @@ export interface WalkShareCardData {
   streakDays: number;
   dateLabel: string; // 예: 12월 17일 (수)
   pathCoords?: {lat: number; lng: number}[];
+  /** 실제 지도 배경을 그릴지 (기본 true). 끄면 경로 모양만 그려요 */
+  showMap?: boolean;
 }
 
 const W = 1080;
@@ -96,6 +98,143 @@ function drawPaw(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: numbe
     ctx.ellipse(cx + dx * s, cy + dy * s, s * 0.15, s * 0.19, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+// ---- 실제 지도 배경 (OpenStreetMap 타일) ----
+const TILE_SIZE = 256;
+const TILE_URL = (z: number, x: number, y: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+
+function lngToWorldX(lng: number, z: number) {
+  return ((lng + 180) / 360) * TILE_SIZE * 2 ** z;
+}
+function latToWorldY(lat: number, z: number) {
+  const s = Math.sin((lat * Math.PI) / 180);
+  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * TILE_SIZE * 2 ** z;
+}
+
+/**
+ * 경로가 들어가는 범위의 지도 타일만 받아서 박스 크기의 캔버스로 그려요.
+ * 타일을 못 받거나(오프라인 등) 캔버스로 쓸 수 없으면 null을 돌려줘서 기존 그림으로 대체해요.
+ * 지도 이미지 안에 OpenStreetMap 출처 표기를 함께 넣어요.
+ */
+async function renderMapBackground(
+  coords: {lat: number; lng: number}[],
+  w: number,
+  h: number,
+): Promise<{canvas: HTMLCanvasElement; project: (c: {lat: number; lng: number}) => [number, number]} | null> {
+  try {
+    const pad = 90;
+    const lats = coords.map((c) => c.lat);
+    const lngs = coords.map((c) => c.lng);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs);
+    const maxLng = Math.max(...lngs);
+
+    // 경로가 박스 안에 들어가는 가장 큰 확대 수준 (너무 가까우면 지도가 휑해서 17까지만)
+    let z = 17;
+    for (; z > 3; z -= 1) {
+      const spanX = lngToWorldX(maxLng, z) - lngToWorldX(minLng, z);
+      const spanY = latToWorldY(minLat, z) - latToWorldY(maxLat, z);
+      if (spanX <= w - pad * 2 && spanY <= h - pad * 2) break;
+    }
+
+    const cx = (lngToWorldX(minLng, z) + lngToWorldX(maxLng, z)) / 2;
+    const cy = (latToWorldY(maxLat, z) + latToWorldY(minLat, z)) / 2;
+    const left = cx - w / 2;
+    const top = cy - h / 2;
+    const maxTile = 2 ** z;
+
+    const tiles: {x: number; y: number}[] = [];
+    for (let tx = Math.floor(left / TILE_SIZE); tx <= Math.floor((left + w) / TILE_SIZE); tx += 1) {
+      for (let ty = Math.floor(top / TILE_SIZE); ty <= Math.floor((top + h) / TILE_SIZE); ty += 1) {
+        if (ty >= 0 && ty < maxTile) tiles.push({x: tx, y: ty});
+      }
+    }
+    if (tiles.length > 16) return null;
+
+    const images = await Promise.race([
+      Promise.all(
+        tiles.map(
+          (t) =>
+            new Promise<HTMLImageElement | null>((resolve) => {
+              const img = new Image();
+              img.crossOrigin = 'anonymous';
+              img.onload = () => resolve(img);
+              img.onerror = () => resolve(null);
+              img.src = TILE_URL(z, ((t.x % maxTile) + maxTile) % maxTile, t.y);
+            }),
+        ),
+      ),
+      new Promise<null>((r) => setTimeout(() => r(null), 6000)),
+    ]);
+    if (!images || images.some((img) => img === null)) return null;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    tiles.forEach((t, i) => {
+      ctx.drawImage(images[i] as HTMLImageElement, t.x * TILE_SIZE - left, t.y * TILE_SIZE - top);
+    });
+    // 캔버스가 '오염'되었는지(교차 출처 제한) 확인 - 오염되면 이미지 저장이 막혀요
+    ctx.getImageData(0, 0, 1, 1);
+
+    // 카드 분위기에 맞게 살짝 따뜻하고 밝게
+    ctx.fillStyle = 'rgba(255, 243, 234, 0.28)';
+    ctx.fillRect(0, 0, w, h);
+
+    // 출처 표기
+    ctx.font = `500 22px ${FONT}`;
+    const credit = '© OpenStreetMap contributors';
+    const tw = ctx.measureText(credit).width;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(w - tw - 36, h - 44, tw + 20, 32);
+    ctx.fillStyle = '#5B524C';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(credit, w - 26, h - 28);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+
+    const project = (c: {lat: number; lng: number}): [number, number] => [
+      lngToWorldX(c.lng, z) - left,
+      latToWorldY(c.lat, z) - top,
+    ];
+    return {canvas, project};
+  } catch {
+    return null;
+  }
+}
+
+function strokeRoute(ctx: CanvasRenderingContext2D, points: [number, number][]) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 24;
+  ctx.stroke();
+  ctx.strokeStyle = COLORS.accent;
+  ctx.lineWidth = 12;
+  ctx.stroke();
+  const [sx, sy] = points[0];
+  const [ex, ey] = points[points.length - 1];
+  // 출발: 흰 원, 도착: 주황 원
+  ctx.lineWidth = 6;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = COLORS.accent;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = COLORS.accent;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(ex, ey, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
 }
 
 function drawRoute(
@@ -241,7 +380,28 @@ export async function drawWalkShareCard(data: WalkShareCardData): Promise<Blob> 
     Math.max(...coords.map((c) => c.lat)) - Math.min(...coords.map((c) => c.lat)) +
       (Math.max(...coords.map((c) => c.lng)) - Math.min(...coords.map((c) => c.lng))) >
       0.0002;
-  if (hasRoute) {
+  const map =
+    data.showMap !== false && coords.length >= 1
+      ? await renderMapBackground(coords, routeBox.w, routeBox.h)
+      : null;
+  if (map) {
+    ctx.save();
+    roundRect(ctx, routeBox.x, routeBox.y, routeBox.w, routeBox.h, 48);
+    ctx.clip();
+    ctx.drawImage(map.canvas, routeBox.x, routeBox.y);
+    strokeRoute(
+      ctx,
+      coords.map((c) => {
+        const [x, y] = map.project(c);
+        return [x + routeBox.x, y + routeBox.y] as [number, number];
+      }),
+    );
+    ctx.restore();
+    ctx.strokeStyle = COLORS.line;
+    ctx.lineWidth = 3;
+    roundRect(ctx, routeBox.x, routeBox.y, routeBox.w, routeBox.h, 48);
+    ctx.stroke();
+  } else if (hasRoute) {
     drawRoute(ctx, coords, routeBox);
   } else {
     ctx.globalAlpha = 0.9;
