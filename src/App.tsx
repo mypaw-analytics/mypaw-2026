@@ -99,6 +99,7 @@ import {
   reportAnonymousPetProfile,
   reportAnonymousWalkLog,
 } from './utils/supabaseAnalytics';
+import {DogOnboarding} from './components/DogOnboarding';
 import {fetchLocationWeather, getFallbackWeather} from './utils/weatherService';
 
 const PAGE_BG_BY_WEATHER: Record<WeatherConditionKind, string> = {
@@ -839,6 +840,8 @@ export default function App() {
   return (
     <div className={`min-h-screen text-[#2D2622] flex flex-col transition-colors duration-500 ${pageBgClass}`}>
       <SplashScreen visible={showSplash} onDismiss={() => setShowSplash(false)} />
+      {/* 첫 방문: 반려견이 없으면 등록 화면을 먼저 보여줘요 */}
+      {dogs.length === 0 && <DogOnboarding onComplete={handleAddDog} />}
       {/* Desktop Top Navigation Bar (3-zone contract) */}
       <header className="hidden md:block sticky top-0 z-30 bg-[#FBF8F4]/90 backdrop-blur-md border-b border-[#EFE7DD]">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
