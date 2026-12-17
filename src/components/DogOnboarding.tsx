@@ -128,7 +128,7 @@ export function DogOnboarding({
             className="h-10 w-auto"
           />
           <h1 className="text-2xl font-extrabold text-[#2D2622] leading-snug pt-3">
-            우리 아이를 알려주세요 🐾
+            우리 아이를 등록해보세요🐾
           </h1>
           <p className="text-sm text-[#6B6058] leading-relaxed">
             체구와 털, 나이에 맞춰 오늘 산책 옷을 알려드릴게요.
