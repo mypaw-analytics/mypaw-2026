@@ -98,6 +98,8 @@ export function StoreProductDetailModal({
             onClick={() => onToggleFavorite(product.id)}
             aria-label={isFavorited ? '찜 해제' : '찜하기'}
             aria-pressed={isFavorited}
+            data-pop
+            data-haptic="10"
             className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
               isFavorited ? 'text-[#D9483B]' : 'text-[#6B6058] hover:text-[#D9483B]'
             }`}

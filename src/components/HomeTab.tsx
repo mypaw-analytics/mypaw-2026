@@ -936,6 +936,7 @@ export function HomeTab({
                     setLaunchCourseDogId(null);
                     setLiveTrackerOpen(true);
                   }}
+                  data-haptic="15"
                   className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2D2622] text-white text-xs font-semibold hover:bg-[#433933] transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
                 >
                   <Footprints size={14} aria-hidden="true" />

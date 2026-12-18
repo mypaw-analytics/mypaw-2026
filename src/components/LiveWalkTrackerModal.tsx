@@ -1397,6 +1397,7 @@ export function LiveWalkTrackerModal({
             type="button"
             onClick={() => setIsPaused((prev) => !prev)}
             aria-label={isPaused ? '산책 재개' : '산책 일시정지'}
+            data-haptic="12"
             className={`col-span-1 min-h-[48px] px-3 sm:px-4 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
               isPaused
                 ? 'bg-[#356F4B] border-[#356F4B] text-white'
@@ -1414,6 +1415,7 @@ export function LiveWalkTrackerModal({
           <button
             type="button"
             onClick={handleStopAndSave}
+            data-haptic="25"
             className="col-span-2 min-h-[48px] px-4 sm:px-6 py-2.5 rounded-2xl bg-[#E87A54] hover:bg-[#D96943] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <span>⏹️ 산책 종료 및 저장</span>

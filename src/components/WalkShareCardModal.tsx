@@ -156,6 +156,7 @@ export function WalkShareCardModal({data, onClose}: WalkShareCardModalProps) {
             <button
               type="button"
               onClick={handleShare}
+              data-haptic="10"
               className="min-h-[48px] rounded-2xl bg-[#E87A54] hover:bg-[#D96943] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <Share2 size={16} aria-hidden="true" />

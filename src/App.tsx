@@ -1169,13 +1169,14 @@ export default function App() {
                 type="button"
                 onClick={() => navigateToTab(tab.id)}
                 aria-current={isActive ? 'page' : undefined}
+                data-haptic="8"
                 className={`relative min-h-[48px] px-0.5 flex flex-col items-center justify-center rounded-xl transition-colors ${
                   isActive
                     ? 'text-[#E87A54] bg-[#FFF5EE]/80'
                     : 'text-[#8E8279] hover:text-[#2D2622]'
                 }`}
               >
-                <div className="relative">
+                <div className={`relative ${isActive ? 'mypaw-tab-pop' : ''}`}>
                   <Icon size={20} strokeWidth={isActive ? 2.3 : 1.8} aria-hidden="true" />
                   {showBadge && (
                     <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#356F4B] text-white text-[9px] font-bold flex items-center justify-center leading-none tabular-nums">

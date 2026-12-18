@@ -210,3 +210,53 @@ input[type="range"].pastel-slider::-moz-range-thumb {
   animation: pawwalk-gps-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
+
+/* ===== 터치 효과 (물결·팝·진동은 src/utils/touchEffects.ts) ===== */
+
+/* 누르면 살짝 작아지는 느낌. 기존 색상 전환과 함께 크기 전환도 부드럽게 */
+:where(button, [role="button"], a[data-store-product]) {
+  transition-property: color, background-color, border-color, outline-color, text-decoration-color,
+    fill, stroke, opacity, box-shadow, transform, translate, scale, rotate, filter, backdrop-filter;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@layer base {
+  :where(button, [role="button"], a[data-store-product]) {
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
+:where(button:not(:disabled)):active {
+  scale: 0.96;
+}
+
+/* 카드처럼 큰 요소는 더 은은하게 */
+:where([role="button"], a[data-store-product]):active {
+  scale: 0.985;
+}
+
+/* 찜 하트 등: 누르면 통 튀어요 */
+.mypaw-pop {
+  animation: mypaw-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes mypaw-pop {
+  0% { scale: 1; }
+  35% { scale: 1.28; }
+  70% { scale: 0.92; }
+  100% { scale: 1; }
+}
+
+/* 하단 탭: 선택된 아이콘이 살짝 튀어 올라요 */
+.mypaw-tab-pop {
+  animation: mypaw-tab-pop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes mypaw-tab-pop {
+  0% { scale: 0.82; translate: 0 2px; }
+  60% { scale: 1.14; translate: 0 -2px; }
+  100% { scale: 1; translate: 0 0; }
+}

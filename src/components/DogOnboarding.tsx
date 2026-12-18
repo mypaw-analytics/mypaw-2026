@@ -288,6 +288,7 @@ export function DogOnboarding({
         <div className="space-y-2.5 pb-4">
           <button
             type="submit"
+            data-haptic="15"
             className="w-full min-h-[52px] rounded-2xl bg-[#E87A54] hover:bg-[#D96943] text-white text-base font-bold inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm"
           >
             <Check size={18} aria-hidden="true" />

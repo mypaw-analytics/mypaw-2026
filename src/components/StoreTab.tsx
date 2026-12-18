@@ -357,6 +357,8 @@ export function StoreTab({
                           : `${product.name} 찜하기`
                       }
                       aria-pressed={isFavorited}
+                      data-pop
+                      data-haptic="10"
                       className={`absolute top-2 right-2 z-10 w-9 h-9 rounded-full border bg-white/80 backdrop-blur-sm shadow-sm flex items-center justify-center transition-colors ${
                         isFavorited
                           ? 'border-[#F3BFA9] text-[#D9483B]'
