@@ -212,6 +212,47 @@ interface OsrmRouteResponse {
   }>;
 }
 
+/** Valhalla가 주는 경로 모양(polyline, 소수점 6자리)을 위경도 목록으로 풀어요 */
+function decodePolyline6(encoded: string): WalkingRouteCoord[] {
+  const coords: WalkingRouteCoord[] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    for (const which of [0, 1]) {
+      let result = 0;
+      let shift = 0;
+      let byte: number;
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20 && index < encoded.length);
+      const delta = result & 1 ? ~(result >> 1) : result >> 1;
+      if (which === 0) lat += delta;
+      else lng += delta;
+    }
+    coords.push({lat: lat / 1e6, lng: lng / 1e6});
+  }
+  return coords;
+}
+
+interface ValhallaRouteResponse {
+  trip?: {
+    status?: number;
+    summary?: {length?: number};
+    legs?: Array<{shape?: string}>;
+  };
+}
+
+/**
+ * 도보(보행자) 경로 찾기
+ * - 예전에 쓰던 router.project-osrm.org는 'foot'으로 요청해도 자동차 경로만 줘서
+ *   유턴·차도 우회 같은 경로가 나왔어요. 지금은 보행자 전용 서버만 써요.
+ * 1순위: FOSSGIS OSRM 도보 서버 (routing.openstreetmap.de/routed-foot)
+ * 2순위: FOSSGIS Valhalla 보행자 경로 (valhalla1.openstreetmap.de, pedestrian)
+ * 둘 다 안 되면 직선으로 대신해요.
+ */
 export async function fetchWalkingRoute(
   startLat: number,
   startLng: number,
@@ -223,18 +264,55 @@ export async function fetchWalkingRoute(
     throw new DOMException('Aborted', 'AbortError');
   }
 
-  const endpoints: Array<{url: string; timeoutMs: number}> = [
-    {
-      url: `https://router.project-osrm.org/route/v1/foot/${startLng},${startLat};${destLng},${destLat}?overview=full&geometries=geojson`,
-      timeoutMs: 3000,
-    },
+  const valhallaQuery = encodeURIComponent(
+    JSON.stringify({
+      locations: [
+        {lat: startLat, lon: startLng},
+        {lat: destLat, lon: destLng},
+      ],
+      costing: 'pedestrian',
+      directions_type: 'none',
+    }),
+  );
+
+  const endpoints: Array<{
+    url: string;
+    timeoutMs: number;
+    parse: (data: unknown) => {path: WalkingRouteCoord[]; meters: number} | null;
+  }> = [
     {
       url: `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${startLng},${startLat};${destLng},${destLat}?overview=full&geometries=geojson`,
-      timeoutMs: 2000,
+      timeoutMs: 5000,
+      parse: (raw) => {
+        const data = raw as OsrmRouteResponse;
+        const route = data.routes?.[0];
+        const coords = route?.geometry?.coordinates;
+        if (data.code !== 'Ok' || !route || !coords || coords.length < 2) return null;
+        return {
+          path: coords.map(([lng, lat]) => ({lat, lng})),
+          meters:
+            typeof route.distance === 'number' && Number.isFinite(route.distance)
+              ? route.distance
+              : NaN,
+        };
+      },
+    },
+    {
+      url: `https://valhalla1.openstreetmap.de/route?json=${valhallaQuery}`,
+      timeoutMs: 5000,
+      parse: (raw) => {
+        const trip = (raw as ValhallaRouteResponse).trip;
+        const shape = trip?.legs?.[0]?.shape;
+        if (!trip || trip.status !== 0 || !shape) return null;
+        const path = decodePolyline6(shape);
+        if (path.length < 2) return null;
+        const km = trip.summary?.length;
+        return {path, meters: typeof km === 'number' ? km * 1000 : NaN};
+      },
     },
   ];
 
-  for (const {url, timeoutMs} of endpoints) {
+  for (const {url, timeoutMs, parse} of endpoints) {
     if (externalSignal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -245,37 +323,23 @@ export async function fetchWalkingRoute(
     externalSignal?.addEventListener('abort', onExternalAbort, {once: true});
 
     try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        cache: 'no-store',
-      });
-
+      const res = await fetch(url, {signal: controller.signal, cache: 'no-store'});
       if (externalSignal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
+      if (!res.ok) continue;
 
-      if (!res.ok) {
-        // 429 rate-limit or 5xx/4xx -> immediately try backup server or fallback
-        continue;
-      }
+      const parsed = parse(await res.json());
+      if (!parsed) continue;
 
-      const data = (await res.json()) as OsrmRouteResponse;
-      const route = data.routes?.[0];
-      const rawCoords = route?.geometry?.coordinates;
-      if (data.code !== 'Ok' || !route || !rawCoords || rawCoords.length < 2) {
-        continue;
-      }
-
-      const path: WalkingRouteCoord[] = rawCoords.map(([lng, lat]) => ({lat, lng}));
-      const rawDist =
-        typeof route.distance === 'number' && Number.isFinite(route.distance)
-          ? Math.round(route.distance)
-          : haversineMeters(startLat, startLng, destLat, destLng);
+      const rawDist = Number.isFinite(parsed.meters)
+        ? Math.round(parsed.meters)
+        : haversineMeters(startLat, startLng, destLat, destLng);
       const distanceMeters = Math.max(10, rawDist);
       const durationMinutes = Math.max(1, Math.round(distanceMeters / 65));
 
       return {
-        path,
+        path: parsed.path,
         distanceMeters,
         distanceLabel: formatDistanceLabel(distanceMeters),
         durationMinutes,
@@ -286,7 +350,7 @@ export async function fetchWalkingRoute(
       if (externalSignal?.aborted) {
         throw err;
       }
-      // Timed out or network error -> move immediately to next server or fallback
+      // 시간 초과·네트워크 오류 → 다음 서버로
     } finally {
       window.clearTimeout(timeoutId);
       externalSignal?.removeEventListener('abort', onExternalAbort);
