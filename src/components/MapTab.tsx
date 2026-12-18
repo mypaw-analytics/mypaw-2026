@@ -19,6 +19,7 @@ import {
   Trash2,
   Users,
   X,
+  ChevronRight,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
 import {FormEvent, useCallback, useEffect, useRef, useState} from 'react';
@@ -68,6 +69,7 @@ import {
 import {FocusGreetingSignal, WalkFriendsSection} from './WalkFriendsSection';
 import {WalkGreetingsSection} from './WalkGreetingsSection';
 import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
+import {PlaceDetailModal} from './PlaceDetailModal';
 
 export type MapSubTab = 'map' | 'friends' | 'greetings';
 
@@ -304,6 +306,7 @@ export function MapTab({
     route: WalkingRouteResult;
   } | null>(null);
   const [isRouting, setIsRouting] = useState<boolean>(false);
+  const [detailPlace, setDetailPlace] = useState<DiscoveredPlace | null>(null);
   const [routeError, setRouteError] = useState<string>('');
   const [copiedAddressId, setCopiedAddressId] = useState<string | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
@@ -1343,6 +1346,7 @@ export function MapTab({
                   animate={{y: 0, opacity: 1}}
                   exit={{y: '100%', opacity: 0}}
                   transition={{type: 'spring', stiffness: 360, damping: 32}}
+                  data-expand-origin
                   className="absolute inset-x-0 bottom-0 z-30 bg-white rounded-t-3xl border-t border-[#EFE7DD] shadow-[0_-10px_30px_-8px_rgba(45,38,34,0.2)] px-4 pt-2.5 pb-4 sm:px-5 sm:pb-5"
                 >
                   {/* Bottom sheet drag handle indicator */}
@@ -1371,6 +1375,20 @@ export function MapTab({
 
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1 space-y-1.5">
+                      {/* 장소 이름 영역을 누르면 상세 카드가 펼쳐져요 */}
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${selectedPlace.name} 핵심 특징 자세히 보기`}
+                        onClick={() => setDetailPlace(selectedPlace)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setDetailPlace(selectedPlace);
+                          }
+                        }}
+                        className="space-y-1.5 cursor-pointer"
+                      >
                       {/* Title + Subcategory Badge + Distance */}
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <h3 className="text-base sm:text-lg font-bold text-[#2D2622] truncate max-w-full">
@@ -1392,6 +1410,11 @@ export function MapTab({
                           {selectedPlace.featureTags.join(' ')}
                         </p>
                       )}
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#C85A32]">
+                        핵심 특징 자세히 보기
+                        <ChevronRight size={13} aria-hidden="true" />
+                      </span>
+                      </div>
 
                       {/* Address + Copy Icon Button */}
                       {(() => {
@@ -1544,6 +1567,13 @@ export function MapTab({
                 </motion.div>
               )}
             </AnimatePresence>
+
+            <PlaceDetailModal
+              place={detailPlace}
+              isRouting={isRouting}
+              onClose={() => setDetailPlace(null)}
+              onStartNavigation={(place) => void handleStartInAppNavigation(place)}
+            />
           </div>
         </section>
 

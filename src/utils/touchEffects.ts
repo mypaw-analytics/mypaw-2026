@@ -126,7 +126,10 @@ export function initTouchEffects(): void {
       const target = event.target as Element | null;
       if (!target) return;
 
-      const originEl = target.closest<HTMLElement>(EXPAND_ORIGIN);
+      // 명시적으로 지정한 카드(data-expand-origin)가 있으면 그 카드 전체에서 펼쳐져요
+      const originEl =
+        target.closest<HTMLElement>('[data-expand-origin]') ??
+        target.closest<HTMLElement>(EXPAND_ORIGIN);
       if (originEl) {
         lastTap = {
           rect: originEl.getBoundingClientRect(),

@@ -23,6 +23,7 @@ import {
   WalkCardThemeId,
   buildEmotionalSummaryText,
   renderWalkCardPngBlob,
+  withWa,
 } from '../utils/walkCardCanvas';
 
 interface EmotionalWalkCardModalProps {
@@ -61,6 +62,18 @@ export function EmotionalWalkCardModal({
   const [busyAction, setBusyAction] = useState<'share' | 'download' | null>(null);
   const [copiedText, setCopiedText] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState('');
+  // 앱(웹뷰) 안에서는 다운로드가 새 화면으로 열려버려서, 이미지를 띄우고 길게 눌러 저장하게 해요
+  const [webviewImageUrl, setWebviewImageUrl] = useState<string | null>(null);
+  const isInAppWebView =
+    typeof navigator !== 'undefined' &&
+    (/; wv\)/.test(navigator.userAgent) ||
+      (/iPhone|iPad|iPod/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent)));
+
+  useEffect(() => {
+    return () => {
+      if (webviewImageUrl) URL.revokeObjectURL(webviewImageUrl);
+    };
+  }, [webviewImageUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,9 +101,13 @@ export function EmotionalWalkCardModal({
 
   const triggerPngDownload = (blob: Blob) => {
     const url = URL.createObjectURL(blob);
+    if (isInAppWebView) {
+      setWebviewImageUrl(url);
+      return;
+    }
     const link = document.createElement('a');
     link.href = url;
-    link.download = `pawwalk-card-${data.date}.png`;
+    link.download = `mypaw-card-${data.date}.png`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -103,7 +120,11 @@ export function EmotionalWalkCardModal({
     try {
       const blob = await renderWalkCardPngBlob(data, themeId);
       triggerPngDownload(blob);
-      setFeedbackMessage('감성 산책 카드 이미지가 저장되었어요.');
+      setFeedbackMessage(
+        isInAppWebView
+          ? '이미지를 길게 눌러 "이미지 저장"을 선택해 주세요.'
+          : '감성 산책 카드 이미지가 저장되었어요.',
+      );
     } catch {
       setFeedbackMessage('이미지 저장 중 문제가 발생했어요. 다시 시도해 주세요.');
     } finally {
@@ -129,7 +150,7 @@ export function EmotionalWalkCardModal({
     const summaryText = buildEmotionalSummaryText(data);
     try {
       const blob = await renderWalkCardPngBlob(data, themeId);
-      const file = new File([blob], `pawwalk-card-${data.date}.png`, {
+      const file = new File([blob], `mypaw-card-${data.date}.png`, {
         type: 'image/png',
       });
 
@@ -165,7 +186,11 @@ export function EmotionalWalkCardModal({
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(summaryText).catch(() => undefined);
       }
-      setFeedbackMessage('카드 이미지를 저장하고 요약 문구도 복사했어요. 원하는 곳에 바로 올려보세요!');
+      setFeedbackMessage(
+        isInAppWebView
+          ? '이미지를 길게 눌러 저장하고, 복사된 요약 문구와 함께 올려보세요!'
+          : '카드 이미지를 저장하고 요약 문구도 복사했어요. 원하는 곳에 바로 올려보세요!',
+      );
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         setFeedbackMessage('');
@@ -270,7 +295,7 @@ export function EmotionalWalkCardModal({
                   style={{color: theme.textPrimary}}
                   className="text-lg sm:text-xl font-bold tracking-tight text-balance"
                 >
-                  {data.dogNamesText}와 걸은 오늘
+                  {withWa(data.dogNamesText)} 걸은 오늘
                 </h3>
                 <p style={{color: theme.textSecondary}} className="text-xs mt-0.5 truncate">
                   {data.walkCountThatDay > 1
@@ -377,7 +402,7 @@ export function EmotionalWalkCardModal({
               >
                 {data.memo?.trim()
                   ? `“${data.memo.trim()}”`
-                  : `“오늘도 ${data.dogNamesText}와 발맞춰 걸으며 행복한 추억을 남겼어요.”`}
+                  : `“오늘도 ${withWa(data.dogNamesText)} 발맞춰 걸으며 행복한 추억을 남겼어요.”`}
               </p>
 
               {/* Daily Summary Metrics (Time, Distance, Streak) */}
@@ -540,6 +565,36 @@ export function EmotionalWalkCardModal({
           </div>
         </div>
       </div>
+
+      {webviewImageUrl && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/80 flex flex-col items-center justify-center p-5 gap-3"
+          onClick={(e) => {
+            e.stopPropagation();
+            setWebviewImageUrl(null);
+          }}
+        >
+          <p className="text-sm font-bold text-white text-center">
+            이미지를 길게 눌러 &quot;이미지 저장&quot;을 선택해 주세요
+          </p>
+          <img
+            src={webviewImageUrl}
+            alt="감성 산책 카드 이미지"
+            className="max-w-full max-h-[72vh] rounded-2xl shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setWebviewImageUrl(null);
+            }}
+            className="min-h-[44px] px-5 rounded-xl bg-white text-sm font-bold text-[#2D2622]"
+          >
+            닫기
+          </button>
+        </div>
+      )}
     </div>
   );
 }

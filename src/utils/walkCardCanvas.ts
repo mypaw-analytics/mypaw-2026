@@ -74,6 +74,16 @@ export interface EmotionalWalkCardData {
   unlockedBadges: ChallengeBadge[];
 }
 
+/** 이름 뒤에 받침에 맞는 '와/과'를 붙여요 (예: 우리 반려견과, 코코와) */
+export function withWa(name: string): string {
+  const trimmed = name.trim();
+  const last = trimmed.charCodeAt(trimmed.length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) {
+    return `${trimmed}${(last - 0xac00) % 28 === 0 ? '와' : '과'}`;
+  }
+  return `${trimmed}와`;
+}
+
 export function formatKoreanCardDate(dateStr: string): string {
   const parts = dateStr.split('-').map(Number);
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
@@ -94,7 +104,7 @@ export function buildEmotionalSummaryText(data: EmotionalWalkCardData): string {
 
   return [
     `[마이포우 감성 산책 카드] ${data.formattedDate}`,
-    `${data.dogNamesText}와 함께한 하루 산책 (${data.routeTitle})`,
+    `${withWa(data.dogNamesText)} 함께한 하루 산책 (${data.routeTitle})`,
     `총 산책 시간 ${data.totalMinutes}분 · 총 이동 거리 ${data.totalDistanceKm.toFixed(1)}km · 연속 ${data.streakDays}일`,
     badgeLine,
   ].join('\n');
@@ -235,7 +245,7 @@ export async function renderWalkCardPngBlob(
   // 4. Headline
   ctx.fillStyle = theme.textPrimary;
   ctx.font = '700 44px "Plus Jakarta Sans", "Noto Sans KR", sans-serif';
-  const headline = `${data.dogNamesText}와 걸은 오늘`;
+  const headline = `${withWa(data.dogNamesText)} 걸은 오늘`;
   ctx.fillText(headline, innerX, cardY + 146);
 
   ctx.fillStyle = theme.textSecondary;
@@ -349,7 +359,7 @@ export async function renderWalkCardPngBlob(
   const quoteY = mediaY + mediaH + 54;
   const quoteText = data.memo?.trim()
     ? `“${data.memo.trim()}”`
-    : `“오늘도 ${data.dogNamesText}와 발맞춰 걸으며 행복한 추억을 남겼어요.”`;
+    : `“오늘도 ${withWa(data.dogNamesText)} 발맞춰 걸으며 행복한 추억을 남겼어요.”`;
 
   ctx.fillStyle = theme.textPrimary;
   ctx.font = '600 28px "Plus Jakarta Sans", "Noto Sans KR", sans-serif';
@@ -444,7 +454,7 @@ export async function renderWalkCardPngBlob(
   // Footer
   ctx.fillStyle = theme.textSecondary;
   ctx.font = '500 20px "Plus Jakarta Sans", "Noto Sans KR", sans-serif';
-  ctx.fillText('PawWalk · 매일의 작은 발걸음을 기록해요', innerX, cardY + cardH - 38);
+  ctx.fillText('마이포우 · 매일의 작은 발걸음을 기록해요', innerX, cardY + cardH - 38);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
