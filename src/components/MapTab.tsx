@@ -46,6 +46,8 @@ import {
   SpotDetailFilterId,
   WalkingRouteResult,
   fetchWalkingRoute,
+  formatDistanceLabel,
+  formatWalkingDurationLabel,
   getFiltersForCategory,
   getSmartSearchDisplayKeyword,
   haversineMeters,
@@ -70,6 +72,7 @@ import {FocusGreetingSignal, WalkFriendsSection} from './WalkFriendsSection';
 import {WalkGreetingsSection} from './WalkGreetingsSection';
 import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
 import {PlaceDetailModal} from './PlaceDetailModal';
+import {DrawnRoute, RouteDrawModal} from './RouteDrawModal';
 
 export type MapSubTab = 'map' | 'friends' | 'greetings';
 
@@ -307,6 +310,10 @@ export function MapTab({
   } | null>(null);
   const [isRouting, setIsRouting] = useState<boolean>(false);
   const [detailPlace, setDetailPlace] = useState<DiscoveredPlace | null>(null);
+  // 나만의 산책로: 지도에서 직접 그린 경로
+  const [showRouteDraw, setShowRouteDraw] = useState(false);
+  const [drawnRoute, setDrawnRoute] = useState<DrawnRoute | null>(null);
+  const [viewingTrail, setViewingTrail] = useState<MapSpot | null>(null);
   const [routeError, setRouteError] = useState<string>('');
   const [copiedAddressId, setCopiedAddressId] = useState<string | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
@@ -913,6 +920,7 @@ export function MapTab({
     setTrailMemo('');
     setTrailRating(5);
     setFormError('');
+    setDrawnRoute(null);
     setShowTrailForm(true);
   };
 
@@ -943,18 +951,31 @@ export function MapTab({
       return;
     }
 
+    const routeStart = drawnRoute?.path[0];
     onAddSpot({
       category: 'trail',
       name: trimmedName,
-      detail: trimmedMemo || `별점 ${trailRating}점 · 나만의 추천 산책로`,
+      detail:
+        trimmedMemo ||
+        (drawnRoute
+          ? `${formatDistanceLabel(drawnRoute.distanceMeters)} · 나만의 산책 코스`
+          : `별점 ${trailRating}점 · 나만의 추천 산책로`),
       memo: trimmedMemo,
       rating: trailRating,
       locationLabel: userGps.isLiveGps
         ? areaInfo?.fullLabel || areaInfo?.shortArea
         : undefined,
-      lat: userGps.isLiveGps ? userGps.lat : undefined,
-      lng: userGps.isLiveGps ? userGps.lng : undefined,
+      lat: routeStart ? routeStart.lat : userGps.isLiveGps ? userGps.lat : undefined,
+      lng: routeStart ? routeStart.lng : userGps.isLiveGps ? userGps.lng : undefined,
+      ...(drawnRoute
+        ? {
+            geoPath: drawnRoute.path,
+            isLoop: drawnRoute.isLoop,
+            distanceKm: Math.round(drawnRoute.distanceMeters / 10) / 100,
+          }
+        : {}),
     });
+    setDrawnRoute(null);
 
     setShowTrailForm(false);
     setTrailName('');
@@ -1683,6 +1704,44 @@ export function MapTab({
                 </div>
               </div>
 
+              {/* 지도에서 산책 경로 직접 그리기 */}
+              <div>
+                <span className="block text-xs font-semibold text-[#574D46] mb-1.5">
+                  산책 경로 <span className="font-normal text-[#8E8279]">(선택)</span>
+                </span>
+                {drawnRoute ? (
+                  <div className="rounded-xl bg-[#EEF6F0] border border-[#BBDAC5] px-3.5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-[#225536]">
+                        {formatDistanceLabel(drawnRoute.distanceMeters)} · 약{' '}
+                        {formatWalkingDurationLabel(
+                          Math.max(1, Math.round(drawnRoute.distanceMeters / 65)),
+                        )}
+                      </p>
+                      <p className="text-[11px] text-[#4F7A5E] mt-0.5">
+                        {drawnRoute.isLoop ? '한 바퀴 도는 코스' : '편도 코스'} · 지도에 그렸어요
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowRouteDraw(true)}
+                      className="min-h-[38px] px-3 rounded-xl bg-white border border-[#BBDAC5] text-xs font-bold text-[#225536] shrink-0"
+                    >
+                      다시 그리기
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowRouteDraw(true)}
+                    className="w-full min-h-[48px] rounded-xl border border-dashed border-[#E8A98C] bg-white text-sm font-bold text-[#C85A32] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Route size={16} aria-hidden="true" />
+                    지도에서 경로 그리기
+                  </button>
+                )}
+              </div>
+
               <div>
                 <label
                   htmlFor="custom-trail-memo"
@@ -1817,6 +1876,26 @@ export function MapTab({
                       </button>
                     </div>
 
+                    {trail.geoPath && trail.geoPath.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setViewingTrail(trail)}
+                        className="w-full min-h-[42px] rounded-xl bg-white border border-[#E5D9CB] px-3 text-xs font-bold text-[#2D2622] inline-flex items-center justify-between gap-2"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Route size={14} className="text-[#E87A54]" aria-hidden="true" />
+                          {typeof trail.distanceKm === 'number'
+                            ? formatDistanceLabel(trail.distanceKm * 1000)
+                            : '내가 그린 코스'}
+                          {trail.isLoop ? ' · 한 바퀴 코스' : ''}
+                        </span>
+                        <span className="text-[#C85A32] inline-flex items-center gap-0.5">
+                          지도에서 보기
+                          <ChevronRight size={13} aria-hidden="true" />
+                        </span>
+                      </button>
+                    )}
+
                     {memoText && (
                       <p className="text-xs sm:text-sm text-[#4A4039] bg-white rounded-xl border border-[#EFE7DD] px-3 py-2 leading-relaxed">
                         {memoText}
@@ -1839,6 +1918,22 @@ export function MapTab({
               })}
             </div>
           )}
+
+          <RouteDrawModal
+            open={showRouteDraw}
+            center={drawnRoute?.path[0] ?? {lat: userGps.lat, lng: userGps.lng}}
+            initialPath={drawnRoute?.path}
+            onClose={() => setShowRouteDraw(false)}
+            onComplete={(route) => setDrawnRoute(route)}
+          />
+          <RouteDrawModal
+            open={Boolean(viewingTrail)}
+            readOnly
+            title={viewingTrail?.name}
+            center={viewingTrail?.geoPath?.[0] ?? {lat: userGps.lat, lng: userGps.lng}}
+            initialPath={viewingTrail?.geoPath}
+            onClose={() => setViewingTrail(null)}
+          />
         </section>
       </div>
     </div>

@@ -117,6 +117,9 @@ export interface MapSpot {
   lat?: number;
   lng?: number;
   routePath?: RoutePoint[];
+  /** 지도에서 직접 그린 산책로 (실제 위경도) */
+  geoPath?: {lat: number; lng: number}[];
+  isLoop?: boolean;
   distanceKm?: number;
   createdAt: string;
 }
