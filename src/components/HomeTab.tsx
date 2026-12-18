@@ -73,6 +73,7 @@ import {
 import {WalkGoalCard} from './WalkGoalCard';
 import {InstallAppCard} from './InstallAppCard';
 import {buildWalkShareData} from '../utils/walkShareCard';
+import {CountUp} from './CountUp';
 
 interface HomeTabProps {
   dogs: DogProfile[];
@@ -880,7 +881,7 @@ export function HomeTab({
                         : `현재 기온 · ${weather.conditionLabel} · ${weather.sourceLabel ?? 'Open-Meteo 실시간'}`}
                     </p>
                     <p className="text-2xl sm:text-3xl font-bold tracking-tight text-[#2D2622] tabular-nums leading-none mt-0.5">
-                      {weather.tempC}°C
+                      <CountUp value={weather.tempC} />°C
                     </p>
                   </div>
                 </div>
@@ -899,7 +900,7 @@ export function HomeTab({
                     </span>
                     <div className="flex items-baseline justify-end gap-1">
                       <span className="text-base sm:text-lg font-bold text-[#2D2622] tabular-nums leading-tight whitespace-nowrap">
-                        {baseRec.apparentTempC}°C
+                        <CountUp value={baseRec.apparentTempC} />°C
                       </span>
                       {Math.abs(apparentDiff) >= 0.5 && (
                         <span className="text-[10px] font-semibold text-[#8E6548] tabular-nums">

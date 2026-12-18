@@ -39,6 +39,8 @@ import {
 } from '../utils/walkCardCanvas';
 import {DogAvatar} from './DogAvatar';
 import {EmotionalWalkCardModal} from './EmotionalWalkCardModal';
+import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
+import {CountUp} from './CountUp';
 
 interface WalkRouteDetailModalProps {
   log: WalkLog | null;
@@ -77,6 +79,7 @@ export function WalkRouteDetailModal({
   const miniMapRef = useRef<KakaoMapInstance | null>(null);
   const miniKakaoMapsRef = useRef<KakaoMapsNamespace | null>(null);
   const miniPolylinesRef = useRef<KakaoPolylineInstance[]>([]);
+  const stopRouteAnimRef = useRef<(() => void) | null>(null);
   const miniOverlaysRef = useRef<KakaoCustomOverlayInstance[]>([]);
 
   const hasRealGpsCoords = Boolean(log?.pathCoords && log.pathCoords.length > 0);
@@ -174,6 +177,7 @@ export function WalkRouteDetailModal({
           map,
         });
 
+        // '도착' 표시는 경로가 끝까지 그려진 뒤에 나타나요
         const endOverlay =
           pathLatLngs.length >= 2
             ? new kakaoMaps.CustomOverlay({
@@ -183,18 +187,43 @@ export function WalkRouteDetailModal({
                 xAnchor: 0.5,
                 yAnchor: 1.4,
                 zIndex: 12,
+              })
+            : null;
+        // 선 끝을 따라 출발점에서 도착점까지 움직이는 점
+        const headOverlay =
+          pathLatLngs.length >= 2
+            ? new kakaoMaps.CustomOverlay({
+                position: pathLatLngs[0],
+                content: routeHeadDotHtml(),
+                xAnchor: 0.5,
+                yAnchor: 0.5,
+                zIndex: 11,
                 map,
               })
             : null;
 
-        miniOverlaysRef.current = endOverlay
-          ? [startOverlay, endOverlay]
-          : [startOverlay];
+        miniOverlaysRef.current = [startOverlay, endOverlay, headOverlay].filter(
+          (ov): ov is KakaoCustomOverlayInstance => ov !== null,
+        );
 
         window.setTimeout(() => {
           if (!cancelled) {
             map.relayout();
             fitMiniMapBounds(map, kakaoMaps, coords);
+            if (pathLatLngs.length >= 2) {
+              stopRouteAnimRef.current = animatePolylineDraw(
+                kakaoMaps,
+                miniPolylinesRef.current,
+                coords,
+                {
+                  head: headOverlay,
+                  delay: 150,
+                  onDone: () => {
+                    if (!cancelled) endOverlay?.setMap(map);
+                  },
+                },
+              );
+            }
           }
         }, 80);
       } catch {
@@ -206,6 +235,8 @@ export function WalkRouteDetailModal({
 
     return () => {
       cancelled = true;
+      stopRouteAnimRef.current?.();
+      stopRouteAnimRef.current = null;
       miniPolylinesRef.current.forEach((line) => line.setMap(null));
       miniPolylinesRef.current = [];
       miniOverlaysRef.current.forEach((ov) => ov.setMap(null));
@@ -546,7 +577,7 @@ export function WalkRouteDetailModal({
                 <span>산책 시간</span>
               </p>
               <p className="text-base sm:text-lg font-bold text-[#2D2622] mt-0.5 tabular-nums">
-                {log.durationMinutes}분
+                <CountUp value={log.durationMinutes} duration={1100} />분
               </p>
             </div>
 
@@ -556,7 +587,15 @@ export function WalkRouteDetailModal({
                 <span>이동 거리</span>
               </p>
               <p className="text-base sm:text-lg font-bold text-[#2D2622] mt-0.5 tabular-nums">
-                {distanceKm < 1 ? `${Math.round(distanceKm * 1000)}m` : `${distanceKm.toFixed(2)}km`}
+                {distanceKm < 1 ? (
+                  <>
+                    <CountUp value={Math.round(distanceKm * 1000)} duration={1100} />m
+                  </>
+                ) : (
+                  <>
+                    <CountUp value={distanceKm} decimals={2} duration={1100} />km
+                  </>
+                )}
               </p>
             </div>
 
@@ -567,7 +606,7 @@ export function WalkRouteDetailModal({
                   <span>소모 칼로리</span>
                 </p>
                 <p className="text-base sm:text-lg font-bold text-[#2D2622] mt-0.5 tabular-nums">
-                  {log.caloriesBurned}kcal
+                  <CountUp value={log.caloriesBurned} duration={1100} />kcal
                 </p>
               </div>
             )}

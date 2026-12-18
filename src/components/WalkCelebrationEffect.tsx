@@ -2,6 +2,7 @@ import {Heart, Share2, Sparkles, X} from 'lucide-react';
 import {CSSProperties, useEffect, useState} from 'react';
 import {WalkShareCardData} from '../utils/walkShareCard';
 import {WalkShareCardModal} from './WalkShareCardModal';
+import {CountUp} from './CountUp';
 
 export interface WalkCelebrationPayload {
   id: number;
@@ -114,11 +115,11 @@ export function WalkCelebrationEffect({
               <span>오늘의 산책 기록 완료!</span>
             </div>
             <h3 className="text-sm sm:text-base font-bold text-[#2D2622] mt-0.5">
-              {celebration.durationMinutes}분 동안 멋진 산책을 해냈어요!
+              <CountUp value={celebration.durationMinutes} duration={1100} />분 동안 멋진 산책을 해냈어요!
             </h3>
             <p className="text-xs text-[#574D46] mt-1 leading-relaxed tabular-nums">
               {celebration.routeName ? `${celebration.routeName} 완주 · ` : ''}
-              현재 {celebration.streakDays}일 연속 산책 중이에요.
+              현재 <CountUp value={celebration.streakDays} duration={1100} />일 연속 산책 중이에요.
             </p>
             {celebration.share && (
               <button

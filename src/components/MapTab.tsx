@@ -67,6 +67,7 @@ import {
 } from '../utils/weatherService';
 import {FocusGreetingSignal, WalkFriendsSection} from './WalkFriendsSection';
 import {WalkGreetingsSection} from './WalkGreetingsSection';
+import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
 
 export type MapSubTab = 'map' | 'friends' | 'greetings';
 
@@ -322,6 +323,7 @@ export function MapTab({
   const placeMarkersRef = useRef<KakaoMarkerInstance[]>([]);
   const routeCasingPolylineRef = useRef<KakaoPolylineInstance | null>(null);
   const routePolylineRef = useRef<KakaoPolylineInstance | null>(null);
+  const stopRouteAnimRef = useRef<(() => void) | null>(null);
   const destBadgeOverlayRef = useRef<KakaoCustomOverlayInstance | null>(null);
   const routeAbortRef = useRef<AbortController | null>(null);
   const routeRequestSeqRef = useRef<number>(0);
@@ -507,6 +509,8 @@ export function MapTab({
         window.clearTimeout(relayoutTimerId);
       }
       routeAbortRef.current?.abort();
+      stopRouteAnimRef.current?.();
+      stopRouteAnimRef.current = null;
       routeCasingPolylineRef.current?.setMap(null);
       routePolylineRef.current?.setMap(null);
       destBadgeOverlayRef.current?.setMap(null);
@@ -531,6 +535,8 @@ export function MapTab({
   }, []);
 
   const clearRoutePolylineOverlays = useCallback(() => {
+    stopRouteAnimRef.current?.();
+    stopRouteAnimRef.current = null;
     routeCasingPolylineRef.current?.setMap(null);
     routePolylineRef.current?.setMap(null);
     destBadgeOverlayRef.current?.setMap(null);
@@ -762,6 +768,24 @@ export function MapTab({
       destBadgeOverlayRef.current = destBadge;
 
       setActiveRoute({destination: place, route});
+      // 경로를 출발점에서 목적지까지 그려 나가요 (지도가 경로에 맞춰 이동한 뒤 시작)
+      stopRouteAnimRef.current?.();
+      stopRouteAnimRef.current = animatePolylineDraw(
+        kakaoMaps,
+        [casingPolyline, routePolyline],
+        route.path,
+        {
+          delay: 350,
+          head: new kakaoMaps.CustomOverlay({
+            position: kakaoPath[0],
+            content: routeHeadDotHtml('#10B981'),
+            xAnchor: 0.5,
+            yAnchor: 0.5,
+            zIndex: 17,
+            map,
+          }),
+        },
+      );
       setSelectedPlace(null);
       setMapMovedFar(false);
       fitMapToActiveRoute(map, kakaoMaps, route, place);

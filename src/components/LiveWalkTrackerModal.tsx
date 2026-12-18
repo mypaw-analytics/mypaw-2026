@@ -43,6 +43,7 @@ import {
   reverseGeocodeArea,
 } from '../utils/weatherService';
 import {DogAvatar} from './DogAvatar';
+import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
 
 export interface LiveWalkSavePayload {
   date: string;
@@ -240,6 +241,7 @@ export function LiveWalkTrackerModal({
   const spotMarkersRef = useRef<KakaoMarkerInstance[]>([]);
   const detourCasingPolylineRef = useRef<KakaoPolylineInstance | null>(null);
   const detourPolylineRef = useRef<KakaoPolylineInstance | null>(null);
+  const stopDetourAnimRef = useRef<(() => void) | null>(null);
   const detourBadgeOverlayRef = useRef<KakaoCustomOverlayInstance | null>(null);
 
   const watchIdRef = useRef<number | null>(null);
@@ -291,6 +293,8 @@ export function LiveWalkTrackerModal({
   }, []);
 
   const clearDetourOverlays = useCallback(() => {
+    stopDetourAnimRef.current?.();
+    stopDetourAnimRef.current = null;
     detourCasingPolylineRef.current?.setMap(null);
     detourPolylineRef.current?.setMap(null);
     detourBadgeOverlayRef.current?.setMap(null);
@@ -541,6 +545,20 @@ export function LiveWalkTrackerModal({
         detourPolylineRef.current = detourLine;
         detourBadgeOverlayRef.current = destBadge;
 
+        // 추천 경로를 출발점에서 목적지까지 그려 나가요
+        stopDetourAnimRef.current?.();
+        stopDetourAnimRef.current = animatePolylineDraw(kakaoMaps, [casingLine, detourLine], route.path, {
+          delay: 300,
+          head: new kakaoMaps.CustomOverlay({
+            position: kakaoPath[0],
+            content: routeHeadDotHtml('#059669'),
+            xAnchor: 0.5,
+            yAnchor: 0.5,
+            zIndex: 19,
+            map,
+          }),
+        });
+
         const bounds = new kakaoMaps.LatLngBounds();
         bounds.extend(new kakaoMaps.LatLng(originCoord.lat, originCoord.lng));
         bounds.extend(new kakaoMaps.LatLng(place.lat, place.lng));
@@ -749,6 +767,8 @@ export function LiveWalkTrackerModal({
       detourCasingPolylineRef.current?.setMap(null);
       detourPolylineRef.current?.setMap(null);
       detourBadgeOverlayRef.current?.setMap(null);
+      stopDetourAnimRef.current?.();
+      stopDetourAnimRef.current = null;
       walkCasingPolylineRef.current?.setMap(null);
       walkPolylineRef.current?.setMap(null);
       userOverlayRef.current?.setMap(null);
@@ -936,6 +956,20 @@ export function LiveWalkTrackerModal({
       detourCasingPolylineRef.current = casingLine;
       detourPolylineRef.current = detourLine;
       detourBadgeOverlayRef.current = destBadge;
+
+      // 추천 경로를 출발점에서 목적지까지 그려 나가요
+      stopDetourAnimRef.current?.();
+      stopDetourAnimRef.current = animatePolylineDraw(kakaoMaps, [casingLine, detourLine], route.path, {
+        delay: 300,
+        head: new kakaoMaps.CustomOverlay({
+          position: kakaoPath[0],
+          content: routeHeadDotHtml('#059669'),
+          xAnchor: 0.5,
+          yAnchor: 0.5,
+          zIndex: 19,
+          map,
+        }),
+      });
 
       const bounds = new kakaoMaps.LatLngBounds();
       bounds.extend(new kakaoMaps.LatLng(pos.lat, pos.lng));
