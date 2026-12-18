@@ -1136,6 +1136,7 @@ export default function App() {
               onDismissIncomingGreeting={handleDismissIncomingGreeting}
               onSimulateIncomingGreeting={triggerIncomingGreeting}
               onAddSpot={handleAddSpot}
+              onAddLog={handleAddLog}
               onDeleteSpot={handleDeleteSpot}
               onAddFeedPost={handleAddFeedPost}
               onToggleLikeFeedPost={handleToggleLikeFeedPost}

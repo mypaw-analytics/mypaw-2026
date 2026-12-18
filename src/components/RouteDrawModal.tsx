@@ -23,6 +23,7 @@ import {
   haversineMeters,
   loadKakaoMapsSdk,
 } from '../utils/petPlacesService';
+import {liveUserDotHtml} from '../utils/trailGuide';
 import {useCardExpand} from '../utils/useCardExpand';
 
 /**
@@ -72,6 +73,7 @@ export function RouteDrawModal({
   title,
   onClose,
   onComplete,
+  onStartGuide,
 }: {
   open: boolean;
   center: {lat: number; lng: number};
@@ -80,6 +82,8 @@ export function RouteDrawModal({
   title?: string;
   onClose: () => void;
   onComplete?: (route: DrawnRoute) => void;
+  /** 보기 모드에서 '이 코스로 산책 시작' */
+  onStartGuide?: () => void;
 }) {
   const {rootRef, requestClose} = useCardExpand(open, onClose);
   useBackHandler(open, requestClose, 'route-draw');
@@ -90,6 +94,10 @@ export function RouteDrawModal({
   const casingRef = useRef<KakaoPolylineInstance | null>(null);
   const lineRef = useRef<KakaoPolylineInstance | null>(null);
   const dotsRef = useRef<KakaoCustomOverlayInstance[]>([]);
+  const userDotRef = useRef<KakaoCustomOverlayInstance | null>(null);
+  const myPosRef = useRef<WalkingRouteCoord | null>(null);
+  const watchIdRef = useRef<number | null>(null);
+  const centeredOnMeRef = useRef(false);
 
   const [points, setPoints] = useState<WalkingRouteCoord[]>([]);
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -218,6 +226,37 @@ export function RouteDrawModal({
           }
         }, 420);
         setMapError('');
+
+        // 내 위치 표시 (파란 점) — 지도를 그리는 동안 계속 따라와요
+        if ('geolocation' in navigator) {
+          watchIdRef.current = navigator.geolocation.watchPosition(
+            (pos) => {
+              if (cancelled || !mapRef.current) return;
+              const me = {lat: pos.coords.latitude, lng: pos.coords.longitude};
+              myPosRef.current = me;
+              const ll = new kakaoMaps.LatLng(me.lat, me.lng);
+              if (!userDotRef.current) {
+                userDotRef.current = new kakaoMaps.CustomOverlay({
+                  position: ll,
+                  content: liveUserDotHtml(),
+                  xAnchor: 0.5,
+                  yAnchor: 0.5,
+                  zIndex: 9,
+                  map: mapRef.current,
+                });
+              } else {
+                userDotRef.current.setPosition(ll);
+              }
+              // 새로 그릴 때는 처음 한 번 내 위치로 지도를 옮겨줘요
+              if (!centeredOnMeRef.current && !readOnly && !(initialPath && initialPath.length >= 2)) {
+                centeredOnMeRef.current = true;
+                mapRef.current.panTo(ll);
+              }
+            },
+            () => undefined,
+            {enableHighAccuracy: true, maximumAge: 5000, timeout: 15000},
+          );
+        }
       } catch {
         if (!cancelled) setMapError('지도를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.');
       }
@@ -226,6 +265,12 @@ export function RouteDrawModal({
     return () => {
       cancelled = true;
       if (relayoutTimer !== null) window.clearTimeout(relayoutTimer);
+      if (watchIdRef.current !== null) navigator.geolocation?.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+      userDotRef.current?.setMap(null);
+      userDotRef.current = null;
+      myPosRef.current = null;
+      centeredOnMeRef.current = false;
       dotsRef.current.forEach((d) => d.setMap(null));
       dotsRef.current = [];
       casingRef.current?.setMap(null);
@@ -313,7 +358,12 @@ export function RouteDrawModal({
     const kakaoMaps = kakaoRef.current;
     const map = mapRef.current;
     if (!kakaoMaps || !map) return;
-    map.panTo(new kakaoMaps.LatLng(center.lat, center.lng));
+    const me = myPosRef.current;
+    if (!me) {
+      setNotice('아직 내 위치를 찾는 중이에요. 위치 권한이 켜져 있는지 확인해 주세요.');
+      return;
+    }
+    map.panTo(new kakaoMaps.LatLng(me.lat, me.lng));
   };
 
   const handleDone = () => {
@@ -399,7 +449,7 @@ export function RouteDrawModal({
           type="button"
           onClick={handleRecenter}
           aria-label="내 위치로 이동"
-          className="absolute right-3 bottom-3 w-11 h-11 rounded-full bg-white shadow-md border border-[#EFE7DD] flex items-center justify-center text-[#356F4B]"
+          className="absolute right-3 bottom-3 w-12 h-12 rounded-full bg-white shadow-md border border-[#EFE7DD] flex items-center justify-center text-[#2563EB]"
         >
           <LocateFixed size={19} aria-hidden="true" />
         </button>
@@ -456,13 +506,24 @@ export function RouteDrawModal({
         {notice && <p className="text-[11px] font-semibold text-[#A45B37]">{notice}</p>}
 
         {readOnly ? (
-          <button
-            type="button"
-            onClick={requestClose}
-            className="w-full min-h-[48px] rounded-2xl bg-[#FBF8F4] border border-[#EFE7DD] text-sm font-bold text-[#2D2622]"
-          >
-            닫기
-          </button>
+          onStartGuide ? (
+            <button
+              type="button"
+              data-haptic="15"
+              onClick={onStartGuide}
+              className="w-full min-h-[48px] rounded-2xl bg-[#E87A54] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5"
+            >
+              <Footprints size={16} aria-hidden="true" />이 코스로 산책 시작
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={requestClose}
+              className="w-full min-h-[48px] rounded-2xl bg-[#FBF8F4] border border-[#EFE7DD] text-sm font-bold text-[#2D2622]"
+            >
+              닫기
+            </button>
+          )
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <button

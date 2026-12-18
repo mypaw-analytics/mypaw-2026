@@ -27,6 +27,7 @@ import {
   DogProfile,
   IncomingWalkGreeting,
   MapSpot,
+  WalkLog,
   WalkBuddyPlan,
   WalkFeedPost,
   WalkGreeting,
@@ -73,6 +74,7 @@ import {WalkGreetingsSection} from './WalkGreetingsSection';
 import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
 import {PlaceDetailModal} from './PlaceDetailModal';
 import {DrawnRoute, RouteDrawModal} from './RouteDrawModal';
+import {TrailGuideModal} from './TrailGuideModal';
 
 export type MapSubTab = 'map' | 'friends' | 'greetings';
 
@@ -96,6 +98,7 @@ export interface MapTabProps {
   onDismissIncomingGreeting?: (id: string) => void;
   onSimulateIncomingGreeting?: (plan?: WalkBuddyPlan) => void;
   onAddSpot: (spot: Omit<MapSpot, 'id' | 'createdAt'>) => void;
+  onAddLog?: (log: Omit<WalkLog, 'id' | 'createdAt'>) => void;
   onDeleteSpot: (id: string) => void;
   onAddFeedPost?: (
     post: Omit<WalkFeedPost, 'id' | 'createdAt' | 'likes' | 'likedByMe'>,
@@ -272,6 +275,7 @@ export function MapTab({
   onDismissIncomingGreeting,
   onSimulateIncomingGreeting,
   onAddSpot,
+  onAddLog,
   onDeleteSpot,
 }: MapTabProps) {
   const activeDog = dogs.find((d) => d.id === selectedDogId) ?? dogs[0] ?? null;
@@ -314,6 +318,8 @@ export function MapTab({
   const [showRouteDraw, setShowRouteDraw] = useState(false);
   const [drawnRoute, setDrawnRoute] = useState<DrawnRoute | null>(null);
   const [viewingTrail, setViewingTrail] = useState<MapSpot | null>(null);
+  const [guidingTrail, setGuidingTrail] = useState<MapSpot | null>(null);
+  const [guideSavedNotice, setGuideSavedNotice] = useState('');
   const [routeError, setRouteError] = useState<string>('');
   const [copiedAddressId, setCopiedAddressId] = useState<string | null>(null);
   const copyResetTimerRef = useRef<number | null>(null);
@@ -1621,6 +1627,11 @@ export function MapTab({
               <p className="text-xs text-[#6B6058] mt-0.5">
                 직접 걸어본 좋은 코스와 메모, 별점을 저장해 두세요
               </p>
+              {guideSavedNotice && (
+                <p role="status" className="text-xs font-bold text-[#356F4B] mt-1">
+                  {guideSavedNotice}
+                </p>
+              )}
             </div>
 
             <button
@@ -1877,6 +1888,7 @@ export function MapTab({
                     </div>
 
                     {trail.geoPath && trail.geoPath.length >= 2 && (
+                      <div className="space-y-2">
                       <button
                         type="button"
                         onClick={() => setViewingTrail(trail)}
@@ -1894,6 +1906,16 @@ export function MapTab({
                           <ChevronRight size={13} aria-hidden="true" />
                         </span>
                       </button>
+                      <button
+                        type="button"
+                        data-haptic="15"
+                        onClick={() => setGuidingTrail(trail)}
+                        className="w-full min-h-[44px] rounded-xl bg-[#E87A54] hover:bg-[#D96943] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Footprints size={16} aria-hidden="true" />
+                        이 코스로 산책 시작
+                      </button>
+                      </div>
                     )}
 
                     {memoText && (
@@ -1933,6 +1955,25 @@ export function MapTab({
             center={viewingTrail?.geoPath?.[0] ?? {lat: userGps.lat, lng: userGps.lng}}
             initialPath={viewingTrail?.geoPath}
             onClose={() => setViewingTrail(null)}
+            onStartGuide={() => {
+              const t = viewingTrail;
+              setViewingTrail(null);
+              if (t) window.setTimeout(() => setGuidingTrail(t), 320);
+            }}
+          />
+          <TrailGuideModal
+            trail={guidingTrail}
+            dogs={dogs}
+            defaultDogId={activeDog?.id ?? null}
+            onClose={() => setGuidingTrail(null)}
+            onSave={(payload) => {
+              onAddLog?.(payload);
+              setGuidingTrail(null);
+              setGuideSavedNotice(
+                `'${payload.routeName}' 산책을 기록에 저장했어요 · ${payload.durationMinutes}분`,
+              );
+              window.setTimeout(() => setGuideSavedNotice(''), 6000);
+            }}
           />
         </section>
       </div>
