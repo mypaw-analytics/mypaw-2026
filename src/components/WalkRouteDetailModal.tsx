@@ -41,6 +41,7 @@ import {DogAvatar} from './DogAvatar';
 import {EmotionalWalkCardModal} from './EmotionalWalkCardModal';
 import {animatePolylineDraw, routeHeadDotHtml} from '../utils/routeAnimation';
 import {CountUp} from './CountUp';
+import {useCardExpand} from '../utils/useCardExpand';
 
 interface WalkRouteDetailModalProps {
   log: WalkLog | null;
@@ -84,7 +85,8 @@ export function WalkRouteDetailModal({
 
   const hasRealGpsCoords = Boolean(log?.pathCoords && log.pathCoords.length > 0);
 
-  useBackHandler(Boolean(log), onClose, 'route-detail');
+  const {rootRef, requestClose} = useCardExpand(Boolean(log), onClose);
+  useBackHandler(Boolean(log), requestClose, 'route-detail');
   useBackHandler(
     Boolean(log) && showEmotionalCard,
     () => setShowEmotionalCard(false),
@@ -351,10 +353,11 @@ export function WalkRouteDetailModal({
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="route-detail-title"
-      onClick={onClose}
+      onClick={requestClose}
       className="fixed inset-0 z-50 bg-[#2D2622]/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
       <div
@@ -384,7 +387,7 @@ export function WalkRouteDetailModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="산책 경로 상세 닫기"
             className="min-h-[44px] min-w-[44px] rounded-xl bg-[#FBF8F4] text-[#574D46] hover:bg-[#EFE7DD] flex items-center justify-center shrink-0 transition-colors"
           >

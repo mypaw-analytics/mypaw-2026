@@ -260,3 +260,24 @@ input[type="range"].pastel-slider::-moz-range-thumb {
   60% { scale: 1.14; translate: 0 -2px; }
   100% { scale: 1; translate: 0 0; }
 }
+
+/* ===== 화면 넘김 방향 =====
+   다음 단계(오른쪽 탭)는 오른쪽에서, 이전 단계(왼쪽 탭)는 왼쪽에서 들어와요.
+   끝난 뒤 transform이 남지 않도록 fill-mode는 backwards만 써요 (남으면 안쪽 고정 화면 위치가 틀어져요). */
+.mypaw-slide-from-right {
+  animation: mypaw-slide-from-right 0.28s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+
+.mypaw-slide-from-left {
+  animation: mypaw-slide-from-left 0.28s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+
+@keyframes mypaw-slide-from-right {
+  from { transform: translateX(32px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes mypaw-slide-from-left {
+  from { transform: translateX(-32px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}

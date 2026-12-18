@@ -103,6 +103,16 @@ function haptic(el: HTMLElement) {
   }
 }
 
+// ---- 카드 펼치기용: 마지막으로 누른 카드의 위치를 기억해요 ----
+const EXPAND_ORIGIN = '[data-expand-origin], [role="button"], article, button';
+let lastTap: {rect: DOMRect; radius: string; time: number} | null = null;
+
+/** 방금(0.8초 안에) 누른 카드의 화면 위치. 상세 화면을 그 자리에서 펼칠 때 써요 */
+export function getRecentTapOrigin(): {rect: DOMRect; radius: string} | null {
+  if (!lastTap || Date.now() - lastTap.time > 800) return null;
+  return {rect: lastTap.rect, radius: lastTap.radius};
+}
+
 let initialized = false;
 
 export function initTouchEffects(): void {
@@ -115,6 +125,15 @@ export function initTouchEffects(): void {
       if (event.button !== 0 && event.pointerType === 'mouse') return;
       const target = event.target as Element | null;
       if (!target) return;
+
+      const originEl = target.closest<HTMLElement>(EXPAND_ORIGIN);
+      if (originEl) {
+        lastTap = {
+          rect: originEl.getBoundingClientRect(),
+          radius: getComputedStyle(originEl).borderRadius || '24px',
+          time: Date.now(),
+        };
+      }
 
       const hapticEl = target.closest<HTMLElement>('[data-haptic]');
       if (hapticEl) haptic(hapticEl);

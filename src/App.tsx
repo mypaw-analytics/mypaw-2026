@@ -576,6 +576,18 @@ export default function App() {
   };
 
   const activeDog = dogs.find((d) => d.id === selectedDogId) ?? dogs[0] ?? null;
+
+  // 탭 이동 방향: 오른쪽 탭(다음 단계)은 오른쪽에서, 왼쪽 탭(이전 단계)은 왼쪽에서 들어와요.
+  // 탭 바·뒤로가기·다른 화면의 바로가기 등 어떤 방식으로 바뀌어도 같은 규칙을 따라요.
+  const prevTabRef = useRef<TabId>(activeTab);
+  const tabDirectionRef = useRef<'forward' | 'back' | null>(null);
+  if (prevTabRef.current !== activeTab) {
+    const from = TABS.findIndex((t) => t.id === prevTabRef.current);
+    const to = TABS.findIndex((t) => t.id === activeTab);
+    tabDirectionRef.current = to > from ? 'forward' : 'back';
+    prevTabRef.current = activeTab;
+  }
+  const tabDirection = tabDirectionRef.current;
   const streak = getStreakInfo(logs, debugStreakOffset);
 
   const handleAddDog = (dogData: Omit<DogProfile, 'id' | 'createdAt'>) => {
@@ -1043,114 +1055,125 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-3.5 md:pt-5 pb-24">
-        {activeTab === 'home' && (
-          <HomeTab
-            dogs={dogs}
-            selectedDogId={activeDog?.id ?? null}
-            logs={logs}
-            mapSpots={mapSpots}
-            totalStreak={streak.totalStreak}
-            debugStreakOffset={debugStreakOffset}
-            walkGoal={walkGoal}
-            onUpdateWalkGoal={setWalkGoal}
-            weather={weather}
-            weatherLoading={weatherLoading}
-            onRefreshWeather={() => void refreshLiveWeather(true)}
-            onNavigateToDogs={() => {
-              if (dogs.length === 0) setDogFormRequested(true);
-              navigateToTab('dogs');
-            }}
-            onOpenStoreCategory={handleOpenStoreCategory}
-            onAddLog={handleAddLog}
-            onAddSpot={handleAddSpot}
-          />
-        )}
+        <div
+          key={activeTab}
+          className={
+            tabDirection === 'forward'
+              ? 'mypaw-slide-from-right'
+              : tabDirection === 'back'
+                ? 'mypaw-slide-from-left'
+                : undefined
+          }
+        >
+          {activeTab === 'home' && (
+            <HomeTab
+              dogs={dogs}
+              selectedDogId={activeDog?.id ?? null}
+              logs={logs}
+              mapSpots={mapSpots}
+              totalStreak={streak.totalStreak}
+              debugStreakOffset={debugStreakOffset}
+              walkGoal={walkGoal}
+              onUpdateWalkGoal={setWalkGoal}
+              weather={weather}
+              weatherLoading={weatherLoading}
+              onRefreshWeather={() => void refreshLiveWeather(true)}
+              onNavigateToDogs={() => {
+                if (dogs.length === 0) setDogFormRequested(true);
+                navigateToTab('dogs');
+              }}
+              onOpenStoreCategory={handleOpenStoreCategory}
+              onAddLog={handleAddLog}
+              onAddSpot={handleAddSpot}
+            />
+          )}
 
-        {activeTab === 'log' && (
-          <LogTab
-            dogs={dogs}
-            logs={logs}
-            mapSpots={mapSpots}
-            walkGoal={walkGoal}
-            onUpdateWalkGoal={setWalkGoal}
-            pushSettings={pushSettings}
-            onUpdatePushSettings={setPushSettings}
-            onTriggerTestNotification={(time, label) =>
-              fireWalkNotification(time, label, true)
-            }
-            debugStreakOffset={debugStreakOffset}
-            nickname={nickname}
-            onUpdateNickname={setNickname}
-            subTab={logSubTab}
-            onChangeSubTab={setLogSubTab}
-            onAddLog={handleAddLog}
-            onUpdateLog={handleUpdateLog}
-            onDeleteLog={handleDeleteLog}
-            onAddFeedPost={handleAddFeedPost}
-            onNavigateToFeed={() => navigateToTab('map')}
-            onIncrementDebugStreak={() => setDebugStreakOffset((prev) => prev + 1)}
-            onResetDebugStreak={() => setDebugStreakOffset(0)}
-          />
-        )}
+          {activeTab === 'log' && (
+            <LogTab
+              dogs={dogs}
+              logs={logs}
+              mapSpots={mapSpots}
+              walkGoal={walkGoal}
+              onUpdateWalkGoal={setWalkGoal}
+              pushSettings={pushSettings}
+              onUpdatePushSettings={setPushSettings}
+              onTriggerTestNotification={(time, label) =>
+                fireWalkNotification(time, label, true)
+              }
+              debugStreakOffset={debugStreakOffset}
+              nickname={nickname}
+              onUpdateNickname={setNickname}
+              subTab={logSubTab}
+              onChangeSubTab={setLogSubTab}
+              onAddLog={handleAddLog}
+              onUpdateLog={handleUpdateLog}
+              onDeleteLog={handleDeleteLog}
+              onAddFeedPost={handleAddFeedPost}
+              onNavigateToFeed={() => navigateToTab('map')}
+              onIncrementDebugStreak={() => setDebugStreakOffset((prev) => prev + 1)}
+              onResetDebugStreak={() => setDebugStreakOffset(0)}
+            />
+          )}
 
-        {activeTab === 'map' && (
-          <MapTab
-            dogs={dogs}
-            selectedDogId={activeDog?.id ?? null}
-            spots={mapSpots}
-            feedPosts={feedPosts}
-            currentTempC={weather.tempC}
-            subTab={mapSubTab}
-            onChangeSubTab={setMapSubTab}
-            myWalkPlans={myWalkPlans}
-            sentGreetings={sentGreetings}
-            incomingGreetings={incomingGreetings}
-            focusGreetingSignal={focusGreetingSignal}
-            onAddWalkPlan={handleAddWalkPlan}
-            onDeleteWalkPlan={handleDeleteWalkPlan}
-            onSendGreeting={handleSendGreeting}
-            onCancelGreeting={handleCancelGreeting}
-            onAcceptIncomingGreeting={handleAcceptIncomingGreeting}
-            onDismissIncomingGreeting={handleDismissIncomingGreeting}
-            onSimulateIncomingGreeting={triggerIncomingGreeting}
-            onAddSpot={handleAddSpot}
-            onDeleteSpot={handleDeleteSpot}
-            onAddFeedPost={handleAddFeedPost}
-            onToggleLikeFeedPost={handleToggleLikeFeedPost}
-            onDeleteFeedPost={handleDeleteFeedPost}
-          />
-        )}
+          {activeTab === 'map' && (
+            <MapTab
+              dogs={dogs}
+              selectedDogId={activeDog?.id ?? null}
+              spots={mapSpots}
+              feedPosts={feedPosts}
+              currentTempC={weather.tempC}
+              subTab={mapSubTab}
+              onChangeSubTab={setMapSubTab}
+              myWalkPlans={myWalkPlans}
+              sentGreetings={sentGreetings}
+              incomingGreetings={incomingGreetings}
+              focusGreetingSignal={focusGreetingSignal}
+              onAddWalkPlan={handleAddWalkPlan}
+              onDeleteWalkPlan={handleDeleteWalkPlan}
+              onSendGreeting={handleSendGreeting}
+              onCancelGreeting={handleCancelGreeting}
+              onAcceptIncomingGreeting={handleAcceptIncomingGreeting}
+              onDismissIncomingGreeting={handleDismissIncomingGreeting}
+              onSimulateIncomingGreeting={triggerIncomingGreeting}
+              onAddSpot={handleAddSpot}
+              onDeleteSpot={handleDeleteSpot}
+              onAddFeedPost={handleAddFeedPost}
+              onToggleLikeFeedPost={handleToggleLikeFeedPost}
+              onDeleteFeedPost={handleDeleteFeedPost}
+            />
+          )}
 
-        {activeTab === 'store' && (
-          <StoreTab
-            dogs={dogs}
-            selectedDogId={activeDog?.id ?? null}
-            onSelectDog={setSelectedDogId}
-            weather={weather}
-            activeCategory={storeCategory}
-            onChangeCategory={setStoreCategory}
-            favoriteIds={storeFavorites}
-            onToggleFavorite={handleToggleStoreFavorite}
-          />
-        )}
+          {activeTab === 'store' && (
+            <StoreTab
+              dogs={dogs}
+              selectedDogId={activeDog?.id ?? null}
+              onSelectDog={setSelectedDogId}
+              weather={weather}
+              activeCategory={storeCategory}
+              onChangeCategory={setStoreCategory}
+              favoriteIds={storeFavorites}
+              onToggleFavorite={handleToggleStoreFavorite}
+            />
+          )}
 
-        {activeTab === 'dogs' && (
-          <DogsTab
-            dogs={dogs}
-            selectedDogId={activeDog?.id ?? null}
-            logs={logs}
-            weather={weather}
-            onSelectDog={setSelectedDogId}
-            onAddDog={handleAddDog}
-            onUpdateDog={handleUpdateDog}
-            onDeleteDog={handleDeleteDog}
-            onCompleteDogCare={handleCompleteDogCare}
-            onUpdateDogCareCycle={handleUpdateDogCareCycle}
-            onOpenStoreCategory={handleOpenStoreCategory}
-            autoOpenAddForm={dogFormRequested}
-            onAutoOpenAddFormHandled={() => setDogFormRequested(false)}
-          />
-        )}
+          {activeTab === 'dogs' && (
+            <DogsTab
+              dogs={dogs}
+              selectedDogId={activeDog?.id ?? null}
+              logs={logs}
+              weather={weather}
+              onSelectDog={setSelectedDogId}
+              onAddDog={handleAddDog}
+              onUpdateDog={handleUpdateDog}
+              onDeleteDog={handleDeleteDog}
+              onCompleteDogCare={handleCompleteDogCare}
+              onUpdateDogCareCycle={handleUpdateDogCareCycle}
+              onOpenStoreCategory={handleOpenStoreCategory}
+              autoOpenAddForm={dogFormRequested}
+              onAutoOpenAddFormHandled={() => setDogFormRequested(false)}
+            />
+          )}
+        </div>
       </main>
 
       {/* App-style Fixed 5-Tab Bottom Navigation Bar */}

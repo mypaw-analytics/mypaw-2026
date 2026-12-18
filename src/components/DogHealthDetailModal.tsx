@@ -20,6 +20,7 @@ import {
 } from '../utils/dogCare';
 import {StoreFilterCategory} from '../utils/storeProducts';
 import {DogAvatar} from './DogAvatar';
+import {useCardExpand} from '../utils/useCardExpand';
 
 interface DogHealthDetailModalProps {
   dog: DogProfile | null;
@@ -42,7 +43,8 @@ export function DogHealthDetailModal({
   onClose,
   onOpenStoreCategory,
 }: DogHealthDetailModalProps) {
-  useBackHandler(Boolean(dog), onClose, 'dog-health-detail');
+  const {rootRef, requestClose} = useCardExpand(Boolean(dog), onClose);
+  useBackHandler(Boolean(dog), requestClose, 'dog-health-detail');
 
   if (!dog) return null;
 
@@ -52,11 +54,12 @@ export function DogHealthDetailModal({
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={`${dog.name} 건강 급여 가이드 상세`}
       className="fixed inset-0 z-50 bg-[#FBF8F4] sm:bg-black/45 sm:backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className="w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-xl bg-[#FBF8F4] sm:rounded-3xl sm:border sm:border-[#EFE7DD] sm:shadow-2xl flex flex-col overflow-hidden"
@@ -66,7 +69,7 @@ export function DogHealthDetailModal({
         <div className="shrink-0 bg-white/95 backdrop-blur-md border-b border-[#EFE7DD] px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="뒤로가기"
             className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-sm font-bold text-[#2D2622] hover:bg-[#FBF8F4] transition-colors inline-flex items-center gap-1"
           >

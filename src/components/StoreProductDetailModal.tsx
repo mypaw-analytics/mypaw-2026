@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {DogProfile, WeatherCondition} from '../types';
 import {useBackHandler} from '../utils/backHistory';
 import {STORE_CATEGORIES, StoreProduct, getStoreProductHref} from '../utils/storeProducts';
+import {useCardExpand} from '../utils/useCardExpand';
 
 interface StoreProductDetailModalProps {
   product: StoreProduct | null;
@@ -53,7 +54,8 @@ export function StoreProductDetailModal({
   onToggleFavorite,
   onClose,
 }: StoreProductDetailModalProps) {
-  useBackHandler(Boolean(product), onClose, 'store-product-detail');
+  const {rootRef, requestClose} = useCardExpand(Boolean(product), onClose);
+  useBackHandler(Boolean(product), requestClose, 'store-product-detail');
   const [imageFailedFor, setImageFailedFor] = useState<string | null>(null);
 
   if (!product) return null;
@@ -68,11 +70,12 @@ export function StoreProductDetailModal({
 
   return (
     <div
+      ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={`${product.name} 상품 상세`}
       className="fixed inset-0 z-50 bg-[#FBF8F4] sm:bg-black/45 sm:backdrop-blur-sm flex items-stretch sm:items-center justify-center sm:p-4"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className="w-full h-full sm:h-auto sm:max-h-[92vh] sm:max-w-lg bg-[#FBF8F4] sm:rounded-3xl sm:border sm:border-[#EFE7DD] sm:shadow-2xl flex flex-col overflow-hidden"
@@ -85,7 +88,7 @@ export function StoreProductDetailModal({
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="뒤로가기"
             className="min-h-[40px] px-2.5 py-1.5 rounded-xl text-sm font-bold text-[#2D2622] hover:bg-[#FBF8F4] transition-colors inline-flex items-center gap-1 shrink-0"
           >
