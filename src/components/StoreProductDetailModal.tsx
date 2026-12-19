@@ -4,6 +4,7 @@ import {DogProfile, WeatherCondition} from '../types';
 import {useBackHandler} from '../utils/backHistory';
 import {STORE_CATEGORIES, StoreProduct, getStoreProductHref} from '../utils/storeProducts';
 import {useCardExpand} from '../utils/useCardExpand';
+import {SmartProductImage} from './SmartProductImage';
 
 interface StoreProductDetailModalProps {
   product: StoreProduct | null;
@@ -116,13 +117,13 @@ export function StoreProductDetailModal({
           <div className="bg-white">
             <div className="w-full aspect-square max-h-[420px] mx-auto flex items-center justify-center overflow-hidden">
               {hasImage ? (
-                <img
-                  src={product.imageUrl}
-                  alt={product.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setImageFailedFor(product.id)}
-                  className="w-full h-full object-contain bg-white"
-                />
+                <div className="w-full h-full p-4">
+                  <SmartProductImage
+                    src={product.imageUrl}
+                    alt={product.name}
+                    onError={() => setImageFailedFor(product.id)}
+                  />
+                </div>
               ) : (
                 <div className="w-full h-full bg-[#F3F4F6] flex flex-col items-center justify-center gap-2 text-[#9CA3AF]">
                   <Package size={40} strokeWidth={1.5} aria-hidden="true" />

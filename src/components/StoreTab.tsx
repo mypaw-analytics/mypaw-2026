@@ -21,6 +21,7 @@ import {
 } from '../utils/storeProducts';
 import {DogAvatar} from './DogAvatar';
 import {StoreProductDetailModal} from './StoreProductDetailModal';
+import {SmartProductImage} from './SmartProductImage';
 
 export {MAPO_STORE_PRODUCTS};
 
@@ -48,7 +49,6 @@ export function StoreTab({
   const [products, setProducts] = useState<StoreProduct[]>(MAPO_STORE_PRODUCTS);
   const [isLoading, setIsLoading] = useState(true);
   const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
-  const [bannerCropIds, setBannerCropIds] = useState<Record<string, boolean>>({});
   const [detailProductId, setDetailProductId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -296,42 +296,19 @@ export function StoreTab({
                   <div className="relative">
                     <div className="w-full h-48 rounded-2xl border border-[#EFE7DD]/80 bg-white overflow-hidden relative flex items-center justify-center">
                       {product.imageUrl.trim().length > 0 && !failedImageIds[product.id] ? (
-                        (() => {
-                          const isVerticalBanner =
-                            bannerCropIds[product.id] ??
-                            /coupangcdn\.com.*\/banner\//i.test(product.imageUrl);
-
-                          return (
-                            <img
-                              src={product.imageUrl}
-                              alt={product.name}
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              onLoad={(e) => {
-                                const img = e.currentTarget;
-                                const isTallPortrait =
-                                  img.naturalWidth > 0 &&
-                                  img.naturalHeight >= img.naturalWidth * 1.35;
-                                setBannerCropIds((prev) =>
-                                  prev[product.id] === isTallPortrait
-                                    ? prev
-                                    : {...prev, [product.id]: isTallPortrait},
-                                );
-                              }}
-                              onError={() =>
-                                setFailedImageIds((prev) => ({
-                                  ...prev,
-                                  [product.id]: true,
-                                }))
-                              }
-                              className={
-                                isVerticalBanner
-                                  ? 'absolute top-0 left-1/2 -translate-x-1/2 -translate-y-[12%] w-[160%] max-w-none h-[216%] object-contain object-top bg-white'
-                                  : 'w-full h-full object-cover bg-white'
-                              }
-                            />
-                          );
-                        })()
+                        <div className="absolute inset-0 p-2">
+                          <SmartProductImage
+                            src={product.imageUrl}
+                            alt={product.name}
+                            loading="lazy"
+                            onError={() =>
+                              setFailedImageIds((prev) => ({
+                                ...prev,
+                                [product.id]: true,
+                              }))
+                            }
+                          />
+                        </div>
                       ) : (
                         <div
                           aria-label={`${product.name} 상품 이미지 준비중`}
