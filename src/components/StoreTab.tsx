@@ -298,7 +298,7 @@ export function StoreTab({
                       {product.imageUrl.trim().length > 0 && !failedImageIds[product.id] ? (
                         <div className="absolute inset-0 p-2">
                           <SmartProductImage
-                            src={product.imageUrl}
+                            src={product.hdImageUrl || product.imageUrl}
                             alt={product.name}
                             loading="lazy"
                             onError={() =>

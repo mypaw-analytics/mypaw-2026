@@ -119,7 +119,7 @@ export function StoreProductDetailModal({
               {hasImage ? (
                 <div className="w-full h-full p-4">
                   <SmartProductImage
-                    src={product.imageUrl}
+                    src={product.hdImageUrl || product.imageUrl}
                     alt={product.name}
                     onError={() => setImageFailedFor(product.id)}
                   />

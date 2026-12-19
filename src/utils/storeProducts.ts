@@ -17,6 +17,8 @@ export interface StoreProduct {
   /** 선택적 참고 가격대 (비워두면 '쿠팡 실시간 할인가' 또는 '최저가 혜택 확인' 뱃지 표시) */
   priceText?: string;
   imageUrl: string;
+  /** 고화질 제품 사진 (선택). Supabase의 hd_image_url 컬럼. 있으면 썸네일·상세에서 이 사진을 써요. */
+  hdImageUrl?: string;
   searchKeyword: string;
   /**
    * 추후 쿠팡 파트너스 / 네이버 브랜드커넥트 등 개별 제휴 URL을 입력하면 해당 링크로 바로 연결됩니다.
@@ -432,6 +434,9 @@ export function mapSupabaseStoreProduct(
   );
 
   const detail = readStringField(row, ['detail', 'detail_text', 'details', 'long_description']);
+  const hdImageUrl = sanitizeHttpUrl(
+    readStringField(row, ['hd_image_url', 'hdImageUrl', 'detail_image_url']),
+  );
 
   return {
     id,
@@ -446,6 +451,7 @@ export function mapSupabaseStoreProduct(
     affiliateUrl,
     weatherFocus,
     detail: detail || undefined,
+    hdImageUrl: hdImageUrl || undefined,
   };
 }
 
