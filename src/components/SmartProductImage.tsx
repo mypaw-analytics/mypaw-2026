@@ -10,7 +10,7 @@ import {CropRect, findProductCrop} from '../utils/productImageCrop';
 
 type CropInfo = {rect: CropRect; ar: number} | 'none';
 
-const STORAGE_KEY = 'mypaw_product_crop_v1';
+const STORAGE_KEY = 'mypaw_product_crop_v2';
 const memoryCache = new Map<string, CropInfo>();
 const inflight = new Map<string, Promise<CropInfo>>();
 
@@ -55,11 +55,50 @@ function analysisUrl(src: string): string {
   return src;
 }
 
+/**
+ * 쿠팡 제휴 배너(세로 1:2)는 모든 상품이 같은 틀이에요.
+ * 위: coupang 로고 / 가운데: 정사각형 제품 사진 / 아래: 상품명·쇼핑하기 버튼
+ * 배너 폭 240 기준 제품 사진은 (10, 73)에서 220×220 크기라서, 그 칸만 잘라요.
+ */
+const COUPANG_BANNER_PHOTO: CropRect = {x: 0.05, y: 0.158, w: 0.9, h: 0.448};
+
+function isCoupangBanner(src: string): boolean {
+  return /coupangcdn\.com\/.*\/banner\//i.test(src);
+}
+
+function loadNaturalSize(src: string): Promise<{w: number; h: number} | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    const timer = window.setTimeout(() => resolve(null), 8000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img.naturalWidth > 0 ? {w: img.naturalWidth, h: img.naturalHeight} : null);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
+
+async function analyzeWithTemplate(src: string): Promise<CropInfo | null> {
+  if (!isCoupangBanner(src)) return null;
+  const size = await loadNaturalSize(src);
+  if (!size) return null;
+  const ratio = size.h / size.w;
+  // 1:2 세로 배너일 때만 틀을 적용해요 (다른 모양이면 픽셀 분석으로)
+  if (ratio < 1.85 || ratio > 2.15) return null;
+  const rect = COUPANG_BANNER_PHOTO;
+  return {rect, ar: (rect.w * size.w) / (rect.h * size.h)};
+}
+
 function analyze(src: string): Promise<CropInfo> {
   const existing = inflight.get(src);
   if (existing) return existing;
 
-  const job = new Promise<CropInfo>((resolve) => {
+  const pixelJob = () => new Promise<CropInfo>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     const timer = window.setTimeout(() => resolve('none'), 8000);
@@ -92,7 +131,11 @@ function analyze(src: string): Promise<CropInfo> {
       resolve('none');
     };
     img.src = analysisUrl(src);
-  }).then((info) => {
+  });
+
+  const job = analyzeWithTemplate(src)
+    .then((tpl) => tpl ?? pixelJob())
+    .then((info) => {
     memoryCache.set(src, info);
     writeStored(src, info);
     inflight.delete(src);

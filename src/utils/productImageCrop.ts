@@ -66,6 +66,32 @@ export function findProductCrop(
   height: number,
 ): CropRect | null {
   if (width < 8 || height < 8) return null;
+  // 배너에 흔한 얇은 테두리선은 내용이 아니라서, 가장자리 2%는 빼고 봐요
+  const m = Math.max(2, Math.round(Math.min(width, height) * 0.02));
+  if (width - 2 * m < 8 || height - 2 * m < 8) return null;
+  const inner = new Uint8ClampedArray((width - 2 * m) * (height - 2 * m) * 4);
+  for (let y = m; y < height - m; y += 1) {
+    const from = (y * width + m) * 4;
+    inner.set(data.subarray(from, from + (width - 2 * m) * 4), (y - m) * (width - 2 * m) * 4);
+  }
+  const r = findCropInner(inner, width - 2 * m, height - 2 * m);
+  if (!r) return null;
+  if (r.w >= 1 && r.h >= 1) return r;
+  const iw = width - 2 * m;
+  const ih = height - 2 * m;
+  return {
+    x: (m + r.x * iw) / width,
+    y: (m + r.y * ih) / height,
+    w: (r.w * iw) / width,
+    h: (r.h * ih) / height,
+  };
+}
+
+function findCropInner(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): CropRect | null {
   const bg = detectBackground(data, width, height);
   const THRESHOLD = 24;
 
