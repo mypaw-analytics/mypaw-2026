@@ -31,6 +31,7 @@ import {StoreTab} from './components/StoreTab';
 import {FocusGreetingSignal} from './components/WalkFriendsSection';
 import {TesterRecruitPopup, shouldOfferTesterRecruit} from './components/TesterRecruitPopup';
 import {UpdateAvailableBanner} from './components/UpdateAvailableBanner';
+import {saveLastLocation} from './utils/trailGuide';
 import {
   DogCareTaskId,
   DogProfile,
@@ -150,6 +151,12 @@ export default function App() {
   const [nickname, setNickname] = useState<string>(() => loadNickname());
   const [pushBanner, setPushBanner] = useState<PushBannerMessage | null>(null);
   const [weather, setWeather] = useState<WeatherCondition>(() => getFallbackWeather());
+  // 실제 GPS로 날씨를 받았으면 그 위치를 기억해 둬요 (지도 화면이 바로 내 동네에서 열리게)
+  useEffect(() => {
+    if (weather.isLiveGps && weather.lat !== undefined && weather.lng !== undefined) {
+      saveLastLocation({lat: weather.lat, lng: weather.lng});
+    }
+  }, [weather.isLiveGps, weather.lat, weather.lng]);
   const [weatherLoading, setWeatherLoading] = useState<boolean>(true);
   const [soundMuted, setSoundMuted] = useState<boolean>(() => loadSoundMuted());
   const [showSplash, setShowSplash] = useState<boolean>(true);

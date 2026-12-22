@@ -1,5 +1,7 @@
 import {
   ChevronLeft,
+  Search,
+  X,
   Footprints,
   Loader2,
   LocateFixed,
@@ -13,6 +15,7 @@ import {createPortal} from 'react-dom';
 import {useBackHandler} from '../utils/backHistory';
 import {
   KakaoCustomOverlayInstance,
+  KakaoKeywordPlaceResult,
   KakaoLatLng,
   KakaoMapInstance,
   KakaoMapsNamespace,
@@ -24,7 +27,7 @@ import {
   haversineMeters,
   loadKakaoMapsSdk,
 } from '../utils/petPlacesService';
-import {liveUserDotHtml} from '../utils/trailGuide';
+import {liveUserDotHtml, loadLastLocation, saveLastLocation} from '../utils/trailGuide';
 import {useCardExpand} from '../utils/useCardExpand';
 
 /**
@@ -99,6 +102,13 @@ export function RouteDrawModal({
   const myPosRef = useRef<WalkingRouteCoord | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const centeredOnMeRef = useRef(false);
+  // 사용자가 지도를 직접 움직였거나 장소를 검색했으면 내 위치로 자동 이동하지 않아요
+  const userMovedMapRef = useRef(false);
+  const searchPinRef = useRef<KakaoCustomOverlayInstance | null>(null);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<KakaoKeywordPlaceResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchMsg, setSearchMsg] = useState('');
 
   const [points, setPoints] = useState<WalkingRouteCoord[]>([]);
   const [segments, setSegments] = useState<Segment[]>([]);
@@ -183,11 +193,17 @@ export function RouteDrawModal({
         const kakaoMaps = await loadKakaoMapsSdk();
         if (cancelled || !mapContainerRef.current) return;
         kakaoRef.current = kakaoMaps;
+        // 새로 그릴 때는 마지막으로 확인한 내 위치에서 바로 시작해요
+        const hasInitial = Boolean(initialPath && initialPath.length >= 2);
+        const startAt = (!hasInitial && !readOnly && loadLastLocation()) || center;
         const map = new kakaoMaps.Map(mapContainerRef.current, {
-          center: new kakaoMaps.LatLng(center.lat, center.lng),
+          center: new kakaoMaps.LatLng(startAt.lat, startAt.lng),
           level: 3,
         });
         mapRef.current = map;
+        kakaoMaps.event.addListener(map, 'dragstart', () => {
+          userMovedMapRef.current = true;
+        });
 
         casingRef.current = new kakaoMaps.Polyline({
           map,
@@ -219,7 +235,11 @@ export function RouteDrawModal({
 
         relayoutTimer = window.setTimeout(() => {
           map.relayout();
-          map.setCenter(new kakaoMaps.LatLng(center.lat, center.lng));
+          if (!userMovedMapRef.current) {
+            const me = myPosRef.current;
+            const target = !hasInitial && !readOnly && me ? me : startAt;
+            map.setCenter(new kakaoMaps.LatLng(target.lat, target.lng));
+          }
           if (initialPath && initialPath.length >= 2) {
             const bounds = new kakaoMaps.LatLngBounds();
             initialPath.forEach((p) => bounds.extend(new kakaoMaps.LatLng(p.lat, p.lng)));
@@ -249,9 +269,15 @@ export function RouteDrawModal({
                 userDotRef.current.setPosition(ll);
               }
               // 새로 그릴 때는 처음 한 번 내 위치로 지도를 옮겨줘요
-              if (!centeredOnMeRef.current && !readOnly && !(initialPath && initialPath.length >= 2)) {
+              saveLastLocation(me);
+              if (
+                !centeredOnMeRef.current &&
+                !userMovedMapRef.current &&
+                !readOnly &&
+                !(initialPath && initialPath.length >= 2)
+              ) {
                 centeredOnMeRef.current = true;
-                mapRef.current.panTo(ll);
+                mapRef.current.setCenter(ll);
               }
             },
             () => undefined,
@@ -272,6 +298,9 @@ export function RouteDrawModal({
       userDotRef.current = null;
       myPosRef.current = null;
       centeredOnMeRef.current = false;
+      userMovedMapRef.current = false;
+      searchPinRef.current?.setMap(null);
+      searchPinRef.current = null;
       dotsRef.current.forEach((d) => d.setMap(null));
       dotsRef.current = [];
       casingRef.current?.setMap(null);
@@ -355,6 +384,59 @@ export function RouteDrawModal({
     setPending(false);
   };
 
+  const handleSearch = () => {
+    const kakaoMaps = kakaoRef.current;
+    const map = mapRef.current;
+    const keyword = query.trim();
+    if (!kakaoMaps || !map || !keyword) return;
+    setSearching(true);
+    setSearchMsg('');
+    const ps = new kakaoMaps.services.Places();
+    ps.keywordSearch(
+      keyword,
+      (data, status) => {
+        setSearching(false);
+        if (status === kakaoMaps.services.Status.OK) {
+          setResults(data.slice(0, 6));
+        } else {
+          setResults([]);
+          setSearchMsg(
+            status === kakaoMaps.services.Status.ZERO_RESULT
+              ? '검색 결과가 없어요. 다른 이름으로 찾아보세요.'
+              : '검색이 잠시 안 돼요. 다시 시도해 주세요.',
+          );
+        }
+      },
+      {location: map.getCenter(), sort: kakaoMaps.services.SortBy.ACCURACY, size: 6},
+    );
+  };
+
+  const handlePickResult = (place: KakaoKeywordPlaceResult) => {
+    const kakaoMaps = kakaoRef.current;
+    const map = mapRef.current;
+    if (!kakaoMaps || !map) return;
+    const lat = Number(place.y);
+    const lng = Number(place.x);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    userMovedMapRef.current = true;
+    const ll = new kakaoMaps.LatLng(lat, lng);
+    map.setLevel(3);
+    map.setCenter(ll);
+    searchPinRef.current?.setMap(null);
+    const safeName = place.place_name.replace(/[<>&"]/g, '');
+    searchPinRef.current = new kakaoMaps.CustomOverlay({
+      position: ll,
+      content: `<div style="display:flex;flex-direction:column;align-items:center;pointer-events:none;transform:translateY(-2px)"><span style="padding:3px 8px;border-radius:9999px;background:#2563EB;color:#fff;font-size:11px;font-weight:800;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 6px rgba(0,0,0,.25)">📍 ${safeName}</span><span style="width:2px;height:10px;background:#2563EB"></span></div>`,
+      xAnchor: 0.5,
+      yAnchor: 1,
+      zIndex: 8,
+      map,
+    });
+    setResults([]);
+    setQuery(place.place_name);
+    setNotice('지도를 눌러 이 근처에 지점을 찍어주세요.');
+  };
+
   const handleRecenter = () => {
     const kakaoMaps = kakaoRef.current;
     const map = mapRef.current;
@@ -364,6 +446,7 @@ export function RouteDrawModal({
       setNotice('아직 내 위치를 찾는 중이에요. 위치 권한이 켜져 있는지 확인해 주세요.');
       return;
     }
+    map.setLevel(3);
     map.panTo(new kakaoMaps.LatLng(me.lat, me.lng));
   };
 
@@ -415,6 +498,64 @@ export function RouteDrawModal({
 
         {!readOnly && (
           <div className="absolute top-3 inset-x-3 flex flex-col items-center gap-2 pointer-events-none">
+            {/* 장소 검색 */}
+            <div className="pointer-events-auto w-full max-w-md">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSearch();
+                }}
+                className="flex items-center gap-2 h-11 pl-3 pr-1 rounded-xl bg-white shadow-md border border-[#EFE7DD]"
+              >
+                <Search size={16} className="text-[#9E9086] shrink-0" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="장소 검색 (예: 올림픽공원)"
+                  aria-label="장소 검색"
+                  className="flex-1 min-w-0 bg-transparent text-sm text-[#2D2622] focus:outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setResults([]);
+                      setSearchMsg('');
+                    }}
+                    aria-label="검색어 지우기"
+                    className="w-8 h-8 flex items-center justify-center text-[#B8ABA0]"
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="h-9 px-3 rounded-lg bg-[#2D2622] text-white text-xs font-bold shrink-0"
+                >
+                  {searching ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : '검색'}
+                </button>
+              </form>
+              {(results.length > 0 || searchMsg) && (
+                <div className="mt-1 rounded-xl bg-white shadow-lg border border-[#EFE7DD] overflow-hidden max-h-[45vh] overflow-y-auto">
+                  {searchMsg && <p className="px-3 py-3 text-xs text-[#8E8279]">{searchMsg}</p>}
+                  {results.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => handlePickResult(r)}
+                      className="w-full text-left px-3 py-2.5 border-b last:border-b-0 border-[#F3ECE4]"
+                    >
+                      <p className="text-sm font-bold text-[#2D2622] truncate">{r.place_name}</p>
+                      <p className="text-[11px] text-[#8E8279] truncate">
+                        {r.road_address_name || r.address_name}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="pointer-events-auto inline-flex p-1 rounded-xl bg-white/95 shadow-md border border-[#EFE7DD]">
               <button
                 type="button"
@@ -451,9 +592,10 @@ export function RouteDrawModal({
           type="button"
           onClick={handleRecenter}
           aria-label="내 위치로 이동"
-          className="absolute right-3 bottom-3 w-12 h-12 rounded-full bg-white shadow-md border border-[#EFE7DD] flex items-center justify-center text-[#2563EB]"
+          className="absolute right-3 bottom-3 h-11 px-4 rounded-full bg-white shadow-md border border-[#EFE7DD] inline-flex items-center gap-1.5 text-sm font-bold text-[#2563EB]"
         >
-          <LocateFixed size={19} aria-hidden="true" />
+          <LocateFixed size={17} aria-hidden="true" />
+          내 위치로
         </button>
 
         {pending && (

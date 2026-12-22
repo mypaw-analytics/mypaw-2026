@@ -78,3 +78,25 @@ export function liveUserDotHtml(): string {
     <span style="position:absolute;top:15px;left:15px;width:16px;height:16px;border-radius:9999px;background:#2563EB;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.35)"></span>
   </div>`;
 }
+
+/* 마지막으로 확인한 내 위치 (지도를 처음 열 때 바로 내 동네가 보이게) */
+const LAST_LOCATION_KEY = 'mypaw_last_location_v1';
+
+export function saveLastLocation(pos: LatLng): void {
+  try {
+    localStorage.setItem(LAST_LOCATION_KEY, JSON.stringify({lat: pos.lat, lng: pos.lng, at: Date.now()}));
+  } catch {
+    // 무시
+  }
+}
+
+export function loadLastLocation(): LatLng | null {
+  try {
+    const raw = localStorage.getItem(LAST_LOCATION_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as {lat: number; lng: number};
+    return Number.isFinite(v.lat) && Number.isFinite(v.lng) ? {lat: v.lat, lng: v.lng} : null;
+  } catch {
+    return null;
+  }
+}
