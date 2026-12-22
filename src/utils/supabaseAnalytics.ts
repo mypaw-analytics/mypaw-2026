@@ -1,3 +1,4 @@
+import {isDevDevice} from './devDevice';
 import {CoatLength} from '../types';
 import {SpotCategory} from './petPlacesService';
 
@@ -95,6 +96,8 @@ async function postToSupabaseRest(
   table: 'pet_profiles' | 'walk_logs',
   payload: Record<string, string | number | null>,
 ): Promise<void> {
+  // 개발자 기기(내 테스트 폰·PC)는 통계에 넣지 않아요
+  if (isDevDevice()) return;
   const config = getSupabaseConfig();
   if (!config) return;
 
