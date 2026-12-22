@@ -64,6 +64,7 @@ import {HomeStreakStrip} from './HomeStreakStrip';
 import {
   LiveWalkSavePayload,
   LiveWalkTrackerModal,
+  hasLiveWalkDraft,
 } from './LiveWalkTrackerModal';
 import {WalkCalendarModal} from './WalkCalendarModal';
 import {
@@ -641,6 +642,10 @@ export function HomeTab({
 }: HomeTabProps) {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [liveTrackerOpen, setLiveTrackerOpen] = useState(false);
+  // 앱이 꺼지기 전에 진행 중이던 산책이 있으면, 다시 켰을 때 산책 화면을 열어 이어서 기록할지 물어봐요
+  useEffect(() => {
+    if (hasLiveWalkDraft()) setLiveTrackerOpen(true);
+  }, []);
   const [launchDestinationPlace, setLaunchDestinationPlace] =
     useState<DiscoveredPlace | null>(null);
   const [launchCourseDogId, setLaunchCourseDogId] = useState<string | null>(null);

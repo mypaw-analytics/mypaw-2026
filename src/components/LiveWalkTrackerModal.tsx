@@ -192,6 +192,70 @@ function createSpotPinImage(
   });
 }
 
+/* ------------------------------------------------------------------
+ * 진행 중인 산책 자동 저장 (앱이 꺼지거나 새로고침돼도 이어서 기록)
+ * ------------------------------------------------------------------ */
+const LIVE_WALK_DRAFT_KEY = 'mypaw_live_walk_draft_v1';
+const DRAFT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+interface LiveWalkDraft {
+  startedAtMs: number;
+  pausedAccumMs: number;
+  pauseStartedAtMs: number | null;
+  walkStartTime: string;
+  pathCoords: GpsCoord[];
+  distanceMeters: number;
+  selectedDogIds: string[];
+  areaLabel: string;
+  savedAtMs: number;
+}
+
+function readLiveWalkDraft(): LiveWalkDraft | null {
+  try {
+    const raw = localStorage.getItem(LIVE_WALK_DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as LiveWalkDraft;
+    if (!d || typeof d.startedAtMs !== 'number' || Date.now() - d.savedAtMs > DRAFT_MAX_AGE_MS) {
+      localStorage.removeItem(LIVE_WALK_DRAFT_KEY);
+      return null;
+    }
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+function writeLiveWalkDraft(d: LiveWalkDraft) {
+  try {
+    localStorage.setItem(LIVE_WALK_DRAFT_KEY, JSON.stringify(d));
+  } catch {
+    // 저장 공간이 막힌 환경
+  }
+}
+
+export function clearLiveWalkDraft() {
+  try {
+    localStorage.removeItem(LIVE_WALK_DRAFT_KEY);
+  } catch {
+    // 무시
+  }
+}
+
+/** 앱이 꺼지기 전에 진행 중이던 산책이 있는지 */
+export function hasLiveWalkDraft(): boolean {
+  return readLiveWalkDraft() !== null;
+}
+
+function walkDraftSummary(d: LiveWalkDraft): string {
+  const mins = Math.max(1, Math.round(draftElapsedSeconds(d) / 60));
+  return `${d.walkStartTime} 시작 · ${mins}분 · ${formatDistanceLabel(d.distanceMeters)}`;
+}
+
+function draftElapsedSeconds(d: Pick<LiveWalkDraft, 'startedAtMs' | 'pausedAccumMs' | 'pauseStartedAtMs'>, now = Date.now()): number {
+  const pausedNow = d.pauseStartedAtMs !== null ? now - d.pauseStartedAtMs : 0;
+  return Math.max(0, Math.floor((now - d.startedAtMs - d.pausedAccumMs - pausedNow) / 1000));
+}
+
 export function LiveWalkTrackerModal({
   isOpen,
   dogs,
@@ -254,6 +318,7 @@ export function LiveWalkTrackerModal({
   const currentCoordRef = useRef<GpsCoord>(currentCoord);
   const pathCoordsRef = useRef<GpsCoord[]>([]);
   const distanceMetersRef = useRef(0);
+  const elapsedSecondsRef = useRef(0);
   const hasLiveGpsRef = useRef(false);
   const liveAreaFetchedRef = useRef(false);
   const initialDestinationRef = useRef<DiscoveredPlace | null>(initialDestinationPlace);
@@ -262,6 +327,15 @@ export function LiveWalkTrackerModal({
   const detourRouteRef = useRef(detourRoute);
   const detourBoundsRef = useRef<ReturnType<KakaoMapsNamespace['LatLngBounds']['prototype']['constructor']> | null>(null);
   const autoRouteFromLiveGpsDoneRef = useRef(false);
+  // 시간은 '시작 시각부터 지금까지'로 계산해요 (화면이 꺼졌다 켜져도 정확하게)
+  const startedAtMsRef = useRef(Date.now());
+  const pausedAccumMsRef = useRef(0);
+  const pauseStartedAtRef = useRef<number | null>(null);
+  const lastFixAtRef = useRef(0);
+  const areaLabelRef = useRef('');
+  const selectedDogIdsRef = useRef<string[]>([]);
+  const wakeLockRef = useRef<{release: () => Promise<void>} | null>(null);
+  const [resumeOffer, setResumeOffer] = useState<LiveWalkDraft | null>(null);
 
   const primaryWalkDog =
     dogs.find((d) => selectedDogIds.includes(d.id)) ??
@@ -278,6 +352,9 @@ export function LiveWalkTrackerModal({
   initialStartCoordRef.current = initialStartCoord;
   pinnedDestinationRef.current = pinnedDestinationPlace;
   detourRouteRef.current = detourRoute;
+  areaLabelRef.current = areaLabel;
+  elapsedSecondsRef.current = elapsedSeconds;
+  selectedDogIdsRef.current = selectedDogIds;
 
   // Estimated calories burned (dog-walking average ~3.6 kcal/min + ~56 kcal/km)
   const caloriesBurned = Math.max(
@@ -304,10 +381,15 @@ export function LiveWalkTrackerModal({
   }, []);
 
   // Android hardware Back handlers (LIFO: confirm dialog -> mini card -> detour -> live walk screen)
+  // 뒤로가기: 산책 중이면 바로 닫지 않고 '그만할까요?' 확인창을 띄워요
   useBackHandler(
-    isOpen,
+    isOpen && !confirmCancel,
     () => {
-      setConfirmCancel(false);
+      if (elapsedSecondsRef.current >= 8 || distanceMetersRef.current >= 15) {
+        setConfirmCancel(true);
+        return;
+      }
+      clearLiveWalkDraft();
       onClose();
     },
     'live-walk',
@@ -338,8 +420,14 @@ export function LiveWalkTrackerModal({
   );
 
   // Reset & initialize session whenever modal opens
+  // (열리는 순간 한 번만 실행 — 산책 도중 다른 값이 바뀌어도 기록이 초기화되지 않게)
+  const sessionOpenedRef = useRef(false);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) sessionOpenedRef.current = false;
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen || sessionOpenedRef.current) return;
+    sessionOpenedRef.current = true;
 
     walkStartTimeRef.current = getCurrentTimeHHMM();
     setElapsedSeconds(0);
@@ -347,6 +435,12 @@ export function LiveWalkTrackerModal({
     setDistanceMeters(0);
     distanceMetersRef.current = 0;
     pathCoordsRef.current = [];
+    startedAtMsRef.current = Date.now();
+    pausedAccumMsRef.current = 0;
+    pauseStartedAtRef.current = null;
+    lastFixAtRef.current = 0;
+    // 꺼지기 전에 진행 중이던 산책이 있으면 이어서 기록할지 물어봐요
+    setResumeOffer(readLiveWalkDraft());
 
     const startCoord = initialStartCoord
       ? {lat: initialStartCoord.lat, lng: initialStartCoord.lng}
@@ -393,14 +487,142 @@ export function LiveWalkTrackerModal({
     };
   }, [isOpen]);
 
-  // 1-second stopwatch timer
+  const currentElapsedSeconds = useCallback(
+    () =>
+      draftElapsedSeconds({
+        startedAtMs: startedAtMsRef.current,
+        pausedAccumMs: pausedAccumMsRef.current,
+        pauseStartedAtMs: pauseStartedAtRef.current,
+      }),
+    [],
+  );
+
+  const saveDraftNow = useCallback(() => {
+    // 아직 거의 아무것도 안 했으면 저장하지 않아요
+    if (pathCoordsRef.current.length < 2 && currentElapsedSeconds() < 15) return;
+    writeLiveWalkDraft({
+      startedAtMs: startedAtMsRef.current,
+      pausedAccumMs: pausedAccumMsRef.current,
+      pauseStartedAtMs: pauseStartedAtRef.current,
+      walkStartTime: walkStartTimeRef.current,
+      pathCoords: pathCoordsRef.current,
+      distanceMeters: distanceMetersRef.current,
+      selectedDogIds: selectedDogIdsRef.current,
+      areaLabel: areaLabelRef.current,
+      savedAtMs: Date.now(),
+    });
+  }, [currentElapsedSeconds]);
+
+  // 일시정지/재개 시각 기록
   useEffect(() => {
-    if (!isOpen || isPaused) return;
-    const timer = window.setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
+    if (!isOpen) return;
+    if (isPaused && pauseStartedAtRef.current === null) {
+      pauseStartedAtRef.current = Date.now();
+    } else if (!isPaused && pauseStartedAtRef.current !== null) {
+      pausedAccumMsRef.current += Date.now() - pauseStartedAtRef.current;
+      pauseStartedAtRef.current = null;
+    }
   }, [isOpen, isPaused]);
+
+  // 시계: 1초마다 '시작 시각부터 지금까지'를 다시 계산 + 5초마다 자동 저장
+  useEffect(() => {
+    if (!isOpen || resumeOffer) return;
+    let tick = 0;
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(currentElapsedSeconds());
+      tick += 1;
+      if (tick % 5 === 0) saveDraftNow();
+    }, 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') saveDraftNow();
+      else setElapsedSeconds(currentElapsedSeconds());
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', saveDraftNow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', saveDraftNow);
+    };
+  }, [isOpen, resumeOffer, currentElapsedSeconds, saveDraftNow]);
+
+  // 산책 중에는 화면이 자동으로 꺼지지 않게 해요 (지원하는 폰만)
+  useEffect(() => {
+    if (!isOpen) return;
+    const nav = navigator as Navigator & {
+      wakeLock?: {request: (type: 'screen') => Promise<{release: () => Promise<void>}>};
+    };
+    const request = () => {
+      nav.wakeLock
+        ?.request('screen')
+        .then((lock) => {
+          wakeLockRef.current = lock;
+        })
+        .catch(() => undefined);
+    };
+    request();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') request();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      void wakeLockRef.current?.release().catch(() => undefined);
+      wakeLockRef.current = null;
+    };
+  }, [isOpen]);
+
+  /** 저장해 둔 산책 이어서 기록 */
+  const handleResumeDraft = () => {
+    const d = resumeOffer;
+    if (!d) return;
+    startedAtMsRef.current = d.startedAtMs;
+    pausedAccumMsRef.current = d.pausedAccumMs;
+    pauseStartedAtRef.current = d.pauseStartedAtMs;
+    walkStartTimeRef.current = d.walkStartTime;
+    pathCoordsRef.current = d.pathCoords;
+    distanceMetersRef.current = d.distanceMeters;
+    lastFixAtRef.current = d.savedAtMs;
+    setDistanceMeters(d.distanceMeters);
+    setElapsedSeconds(draftElapsedSeconds(d));
+    setIsPaused(d.pauseStartedAtMs !== null);
+    if (d.areaLabel) setAreaLabel(d.areaLabel);
+    const validDogs = d.selectedDogIds.filter((id) => dogs.some((dog) => dog.id === id));
+    if (validDogs.length) setSelectedDogIds(validDogs);
+    const kakaoMaps = kakaoMapsRef.current;
+    if (kakaoMaps && d.pathCoords.length) {
+      const kPath = d.pathCoords.map((pt) => new kakaoMaps.LatLng(pt.lat, pt.lng));
+      walkCasingPolylineRef.current?.setPath(kPath);
+      walkPolylineRef.current?.setPath(kPath);
+      if (!startOverlayRef.current && mapInstanceRef.current) {
+        startOverlayRef.current = new kakaoMaps.CustomOverlay({
+          position: kPath[0],
+          content: createStartPinHtml(),
+          xAnchor: 0.5,
+          yAnchor: 1.9,
+          zIndex: 14,
+          map: mapInstanceRef.current,
+        });
+      }
+    }
+    setResumeOffer(null);
+  };
+
+  const handleDiscardDraft = () => {
+    clearLiveWalkDraft();
+    startedAtMsRef.current = Date.now();
+    pausedAccumMsRef.current = 0;
+    pauseStartedAtRef.current = null;
+    setElapsedSeconds(0);
+    setResumeOffer(null);
+  };
+
+  /** 산책을 저장하지 않고 닫기 */
+  const closeAndDiscard = () => {
+    clearLiveWalkDraft();
+    setConfirmCancel(false);
+    onClose();
+  };
 
   // Initialize Kakao Map immediately at Seoul City Hall, call relayout() after 300ms, then stream GPS non-blockingly
   useEffect(() => {
@@ -460,7 +682,11 @@ export function LiveWalkTrackerModal({
       const stepMeters = haversineMeters(lastPt.lat, lastPt.lng, lat, lng);
 
       // Record realistic walking movement (>= 4m to filter GPS drift, <= 300m jump)
-      if (stepMeters >= 4 && stepMeters <= 300) {
+      // 화면이 꺼졌다 켜진 경우처럼 30초 넘게 위치가 끊겼다면, 멀리 떨어진 지점도 이어서 기록해요
+      const nowMs = Date.now();
+      const longGap = lastFixAtRef.current > 0 && nowMs - lastFixAtRef.current > 30000;
+      lastFixAtRef.current = nowMs;
+      if (stepMeters >= 4 && (stepMeters <= 300 || (longGap && stepMeters <= 5000))) {
         const updatedCoords = [...prevCoords, nextCoord];
         pathCoordsRef.current = updatedCoords;
 
@@ -1050,13 +1276,14 @@ export function LiveWalkTrackerModal({
 
     const finalMeters = distanceMetersRef.current;
     const distanceKm = Math.round((finalMeters / 1000) * 100) / 100;
-    const durationMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
+    const durationMinutes = Math.max(1, Math.round(currentElapsedSeconds() / 60));
     const formattedDist = formatDistanceLabel(finalMeters);
 
     const routeName = detourRoute
       ? `${areaLabel || '동네'} · ${detourRoute.place.name} 경유 산책`
       : `${areaLabel || '우리 동네'} 실시간 산책`;
 
+    clearLiveWalkDraft();
     onSaveWalk({
       date: getTodayDateString(),
       walkTime: walkStartTimeRef.current,
@@ -1076,7 +1303,7 @@ export function LiveWalkTrackerModal({
       setConfirmCancel(true);
       return;
     }
-    onClose();
+    closeAndDiscard();
   };
 
   if (!isOpen || typeof document === 'undefined') return null;
@@ -1256,7 +1483,7 @@ export function LiveWalkTrackerModal({
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={closeAndDiscard}
                 className="px-2.5 py-1.5 rounded-lg bg-[#C04224] text-white text-xs font-bold"
               >
                 나가기
@@ -1455,7 +1682,40 @@ export function LiveWalkTrackerModal({
             <span>⏹️ 산책 종료 및 저장</span>
           </button>
         </div>
+        <p className="max-w-lg mx-auto mt-2 text-center text-[10.5px] text-[#9E9086]">
+          화면이 꺼지거나 다른 앱으로 가면 위치 기록이 멈출 수 있어요. 산책 중에는 앱을 켜두세요.
+        </p>
       </div>
+
+      {resumeOffer && (
+        <div className="absolute inset-0 z-[80] bg-black/50 flex items-center justify-center p-6">
+          <div className="w-full max-w-xs bg-white rounded-3xl p-5 space-y-4 text-center">
+            <div className="text-3xl" aria-hidden="true">🐾</div>
+            <p className="text-base font-bold text-[#2D2622]">진행 중이던 산책이 있어요</p>
+            <p className="text-sm text-[#574D46]">
+              {walkDraftSummary(resumeOffer)}
+              <br />
+              이어서 기록할까요?
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                className="min-h-[46px] rounded-xl bg-[#FBF8F4] border border-[#EFE7DD] text-sm font-bold text-[#8E8279]"
+              >
+                새로 시작
+              </button>
+              <button
+                type="button"
+                onClick={handleResumeDraft}
+                className="min-h-[46px] rounded-xl bg-[#E87A54] text-white text-sm font-bold"
+              >
+                이어서 기록
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
