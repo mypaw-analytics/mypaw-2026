@@ -30,6 +30,7 @@ import {SplashScreen} from './components/SplashScreen';
 import {StoreTab} from './components/StoreTab';
 import {FocusGreetingSignal} from './components/WalkFriendsSection';
 import {TesterRecruitPopup, shouldOfferTesterRecruit} from './components/TesterRecruitPopup';
+import {UpdateAvailableBanner} from './components/UpdateAvailableBanner';
 import {
   DogCareTaskId,
   DogProfile,
@@ -1234,6 +1235,7 @@ export default function App() {
       </nav>
 
       <TesterRecruitPopup open={testerPopupOpen} onClose={() => setTesterPopupOpen(false)} />
+      <UpdateAvailableBanner />
 
       {/* Home Screen Launch D-7 / D-3 / D-1 / D-day Care Reminder Popup */}
       <CareDdayPopupModal
