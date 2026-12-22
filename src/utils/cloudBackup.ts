@@ -238,3 +238,53 @@ export function initCloudBackup(): void {
     }
   });
 }
+
+/**
+ * 내 데이터 모두 삭제
+ * 1) 서버에 있는 내 익명 백업을 지우고 (세션이 있을 때만)
+ * 2) 이 폰에 저장된 마이포우 데이터를 모두 지워요.
+ * 서버 삭제에 실패하면 폰 데이터는 지우지 않고 false를 돌려줘요 (다시 시도할 수 있게).
+ */
+export async function deleteAllMyData(): Promise<boolean> {
+  const config = getSupabaseConfig();
+  const session = readSession();
+
+  if (config && session) {
+    try {
+      let active: CloudSession | null = session;
+      if (session.expiresAt - 60 <= Math.floor(Date.now() / 1000)) {
+        active = await getValidSession();
+      }
+      if (active) {
+        const res = await fetchWithTimeout(
+          `${config.url}/rest/v1/user_backups?user_id=eq.${encodeURIComponent(active.userId)}`,
+          {
+            method: 'DELETE',
+            headers: {
+              apikey: config.anonKey,
+              Authorization: `Bearer ${active.accessToken}`,
+              Prefer: 'return=minimal',
+            },
+          },
+        );
+        if (!res.ok && res.status !== 404) return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  // 백업이 다시 올라가지 않게 막고, 폰 데이터 삭제
+  disabledForThisVisit = true;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && (key.startsWith('pawwalk_') || key.startsWith('mypaw_'))) keys.push(key);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // 저장소 접근이 막힌 환경
+  }
+  return true;
+}

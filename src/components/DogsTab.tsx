@@ -45,6 +45,7 @@ import {
 import {getDefaultCharacterForBreed} from '../utils/dogCharacter';
 import {compressImageFile, getTodayDateString} from '../utils/storage';
 import {StoreFilterCategory} from '../utils/storeProducts';
+import {AppInfoSection} from './AppInfoSection';
 import {DogAvatar} from './DogAvatar';
 import {DogCharacterBuilder} from './DogCharacterBuilder';
 import {DogHealthDetailModal} from './DogHealthDetailModal';
@@ -1152,6 +1153,8 @@ export function DogsTab({
           })}
         </div>
       )}
+
+      <AppInfoSection />
 
       {/* Dog Daily Health, Feeding Spoon/Cup & Affiliate Recommendation Detail Modal */}
       <DogHealthDetailModal
