@@ -10,7 +10,26 @@ export interface StreakInfo {
   progressPercent: number;
 }
 
-export function calculateBaseStreak(logs: WalkLog[]): number {
+/**
+ * 연속 산책일수에 반영되는 기록인지
+ * - GPS로 기록한 산책(또는 예전 기록)은 모두 인정
+ * - 직접 입력한 기록은 "입력한 날 기준 오늘·어제" 날짜만 인정
+ *   (산책 시작을 깜빡한 경우는 구제하고, 지난 날짜를 몰아서 채우는 건 막아요)
+ */
+export function countsTowardStreak(log: WalkLog): boolean {
+  if (log.source !== 'manual') return true;
+  const created = new Date(log.createdAt);
+  if (Number.isNaN(created.getTime())) return false;
+  created.setHours(0, 0, 0, 0);
+  const createdStr = formatLocalDate(created);
+  const dayBefore = new Date(created);
+  dayBefore.setDate(created.getDate() - 1);
+  const dayBeforeStr = formatLocalDate(dayBefore);
+  return log.date === createdStr || log.date === dayBeforeStr;
+}
+
+export function calculateBaseStreak(allLogs: WalkLog[]): number {
+  const logs = allLogs.filter(countsTowardStreak);
   if (logs.length === 0) return 0;
 
   const uniqueDates = new Set(logs.map((log) => log.date));

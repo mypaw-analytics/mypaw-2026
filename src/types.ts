@@ -95,6 +95,8 @@ export interface WalkLog {
   photoUrl?: string;
   memo: string;
   createdAt: string;
+  /** 'manual' = 산책일지에서 직접 입력한 기록 (없으면 GPS 기록 또는 예전 기록) */
+  source?: 'manual';
 }
 
 export interface PushNotificationSettings {

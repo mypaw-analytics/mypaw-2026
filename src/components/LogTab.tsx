@@ -224,6 +224,7 @@ export function LogTab({
       routePath: resolvedRoutePath,
       ...(hasGeoPath ? {pathCoords: draftGeoPath} : {}),
       memo: memo.trim(),
+      source: 'manual',
     };
 
     const previewNextLogs: WalkLog[] = [
@@ -623,6 +624,9 @@ export function LogTab({
                       onChange={(e) => setDate(e.target.value)}
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-[#FBF8F4] border border-[#E5D9CB] text-sm text-[#2D2622] focus:outline-none focus:border-[#E87A54]"
                     />
+                    <p className="mt-1 text-[11px] text-[#9E9086]">
+                      연속 산책일수에는 오늘·어제 기록만 반영돼요
+                    </p>
                   </div>
 
                   <div>
@@ -958,12 +962,17 @@ export function LogTab({
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C85A32] group-hover:translate-x-0.5 transition-transform">
                               <MapPin size={12} aria-hidden="true" />
                               <span>
-                                {log.pathCoords && log.pathCoords.length > 0
+                                {log.pathCoords && log.pathCoords.length > 0 && log.source !== 'manual'
                                   ? '실제 GPS 경로 보기'
                                   : '지도 경로 보기'}
                               </span>
                               <ChevronRight size={12} aria-hidden="true" />
                             </span>
+                            {log.source === 'manual' && (
+                              <span className="inline-flex items-center text-[11px] font-semibold text-[#8E8279] bg-[#F3ECE4] rounded-lg px-2 py-0.5">
+                                직접 입력
+                              </span>
+                            )}
                             {log.photoUrl && (
                               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#356F4B] bg-[#EEF6F0] rounded-lg px-2 py-0.5">
                                 <Camera size={11} aria-hidden="true" />
