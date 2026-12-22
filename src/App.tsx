@@ -29,6 +29,7 @@ import {MapSubTab, MapTab} from './components/MapTab';
 import {SplashScreen} from './components/SplashScreen';
 import {StoreTab} from './components/StoreTab';
 import {FocusGreetingSignal} from './components/WalkFriendsSection';
+import {TesterRecruitPopup, shouldOfferTesterRecruit} from './components/TesterRecruitPopup';
 import {
   DogCareTaskId,
   DogProfile,
@@ -169,6 +170,9 @@ export default function App() {
     loadCarePopupDismissedSignature(),
   );
   const [carePopupOpen, setCarePopupOpen] = useState<boolean>(false);
+  // 안드로이드 브라우저 사용자에게 한 번만 보여주는 테스터 모집 팝업
+  const [testerPopupOpen, setTesterPopupOpen] = useState<boolean>(false);
+  const testerPopupShownRef = useRef(false);
   const greetingTimersRef = useRef<number[]>([]);
   const neighborPickIndexRef = useRef<number>(0);
   const exitToastTimerRef = useRef<number | null>(null);
@@ -519,6 +523,18 @@ export default function App() {
       // Optional native bridge not present in standard browser
     }
   }, []);
+
+  // 테스터 모집 팝업: 스플래시·반려견 등록이 끝나고 홈에서 다른 팝업이 없을 때 1.5초 뒤 한 번
+  useEffect(() => {
+    if (testerPopupShownRef.current) return;
+    if (showSplash || dogs.length === 0 || activeTab !== 'home' || carePopupOpen) return;
+    if (!shouldOfferTesterRecruit()) return;
+    const t = window.setTimeout(() => {
+      testerPopupShownRef.current = true;
+      setTesterPopupOpen(true);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [showSplash, dogs.length, activeTab, carePopupOpen]);
 
   // Fire D-7 / D-3 / D-1 / D-day push notification & open Home launch popup
   useEffect(() => {
@@ -1216,6 +1232,8 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      <TesterRecruitPopup open={testerPopupOpen} onClose={() => setTesterPopupOpen(false)} />
 
       {/* Home Screen Launch D-7 / D-3 / D-1 / D-day Care Reminder Popup */}
       <CareDdayPopupModal
