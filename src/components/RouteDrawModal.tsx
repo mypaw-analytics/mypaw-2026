@@ -9,6 +9,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import {useCallback, useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {useBackHandler} from '../utils/backHistory';
 import {
   KakaoCustomOverlayInstance,
@@ -374,7 +375,8 @@ export function RouteDrawModal({
 
   if (!open) return null;
 
-  return (
+  // 탭 화면 안쪽 레이아웃의 영향을 받지 않도록 화면 맨 위(body)에 띄워요
+  return createPortal(
     <div
       ref={rootRef}
       role="dialog"
@@ -547,6 +549,7 @@ export function RouteDrawModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

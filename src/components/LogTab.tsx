@@ -15,7 +15,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import {FormEvent, MouseEvent, useState} from 'react';
+import {FormEvent, useState} from 'react';
 import {
   DogProfile,
   MapSpot,
@@ -28,10 +28,10 @@ import {
 import {ChallengeBadge, evaluateBadges} from '../utils/badges';
 import {
   PRESET_ROUTE_PATHS,
-  buildSvgRoutePath,
-  estimateRouteDistanceKm,
   getRoutePathForLog,
+  normalizeGpsPathToRoutePoints,
 } from '../utils/routePath';
+import {RouteDrawModal} from './RouteDrawModal';
 import {getTodayDateString} from '../utils/storage';
 import {useBackHandler} from '../utils/backHistory';
 import {getStreakInfo} from '../utils/streak';
@@ -129,7 +129,9 @@ export function LogTab({
   const [routeName, setRouteName] = useState('');
   const [routeDistanceKm, setRouteDistanceKm] = useState('');
   const [draftRoutePath, setDraftRoutePath] = useState<RoutePoint[]>([]);
-  const [showRouteDrawer, setShowRouteDrawer] = useState(false);
+  // 실제 지도에서 그린 경로 (위경도)
+  const [draftGeoPath, setDraftGeoPath] = useState<{lat: number; lng: number}[]>([]);
+  const [showRouteDraw, setShowRouteDraw] = useState(false);
   const [selectedDogIds, setSelectedDogIds] = useState<string[]>(() =>
     dogs.length > 0 ? [dogs[0].id] : [],
   );
@@ -164,24 +166,12 @@ export function LogTab({
     setRouteName('');
     setRouteDistanceKm('');
     setDraftRoutePath([]);
-    setShowRouteDrawer(false);
+    setDraftGeoPath([]);
+    setShowRouteDraw(false);
     setSelectedDogIds(dogs.length > 0 ? [dogs[0].id] : []);
     setMemo('');
     setFormError('');
     setShowForm(true);
-  };
-
-  const handleMiniMapClick = (e: MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.min(92, Math.max(8, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
-    const y = Math.min(88, Math.max(12, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
-    setDraftRoutePath((prev) => {
-      const next = [...prev, {x, y}];
-      if (next.length >= 2 && !routeDistanceKm.trim()) {
-        setRouteDistanceKm(String(estimateRouteDistanceKm(next)));
-      }
-      return next;
-    });
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -212,8 +202,10 @@ export function LogTab({
     }
 
     const trimmedRoute = routeName.trim() || undefined;
-    const resolvedRoutePath =
-      draftRoutePath.length >= 2
+    const hasGeoPath = draftGeoPath.length >= 2;
+    const resolvedRoutePath = hasGeoPath
+      ? normalizeGpsPathToRoutePoints(draftGeoPath)
+      : draftRoutePath.length >= 2
         ? draftRoutePath
         : getRoutePathForLog({
             id: `draft-${Date.now()}`,
@@ -230,6 +222,7 @@ export function LogTab({
       routeDistanceKm:
         parsedDistance !== undefined ? Math.round(parsedDistance * 10) / 10 : undefined,
       routePath: resolvedRoutePath,
+      ...(hasGeoPath ? {pathCoords: draftGeoPath} : {}),
       memo: memo.trim(),
     };
 
@@ -738,13 +731,22 @@ export function LogTab({
                         type="button"
                         onClick={() => {
                           setRouteName(trail.name);
-                          setDraftRoutePath(
-                            getRoutePathForLog({
-                              id: trail.id,
-                              date,
-                              routeName: trail.name,
-                            }),
-                          );
+                          if (trail.geoPath && trail.geoPath.length >= 2) {
+                            setDraftGeoPath(trail.geoPath);
+                            setDraftRoutePath([]);
+                            if (typeof trail.distanceKm === 'number') {
+                              setRouteDistanceKm(String(trail.distanceKm));
+                            }
+                          } else {
+                            setDraftGeoPath([]);
+                            setDraftRoutePath(
+                              getRoutePathForLog({
+                                id: trail.id,
+                                date,
+                                routeName: trail.name,
+                              }),
+                            );
+                          }
                         }}
                         className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#E5D9CB] text-xs font-medium text-[#574D46] hover:border-[#E87A54]"
                       >
@@ -758,6 +760,7 @@ export function LogTab({
                         onClick={() => {
                           setRouteName(qr.name);
                           setRouteDistanceKm(String(qr.km));
+                          setDraftGeoPath([]);
                           setDraftRoutePath(PRESET_ROUTE_PATHS[qr.name] ?? []);
                         }}
                         className="min-h-[34px] px-2.5 py-1 rounded-xl bg-white border border-[#E5D9CB] text-xs font-medium text-[#574D46] hover:border-[#E87A54]"
@@ -767,116 +770,38 @@ export function LogTab({
                     ))}
                   </div>
 
-                  {/* Interactive Mini Route Drawer */}
+                  {/* 실제 지도에서 경로 그리기 */}
                   <div className="pt-1 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setShowRouteDrawer((prev) => !prev)}
+                        onClick={() => setShowRouteDraw(true)}
                         className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white border border-[#E5D9CB] text-xs font-semibold text-[#C85A32] hover:border-[#E87A54] transition-colors flex items-center gap-1.5"
                       >
                         <MapPin size={13} aria-hidden="true" />
                         <span>
-                          {showRouteDrawer
-                            ? '경로 지도 접기'
-                            : draftRoutePath.length >= 2
-                              ? `지도 경로 수정 (${draftRoutePath.length}개 지점)`
-                              : '지도에 이동 경로 직접 찍기'}
+                          {draftGeoPath.length >= 2
+                            ? '지도 경로 다시 그리기'
+                            : '지도에 이동 경로 직접 그리기'}
                         </span>
                       </button>
 
-                      {draftRoutePath.length > 0 && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setDraftRoutePath((prev) => prev.slice(0, -1))}
-                            className="min-h-[32px] px-2 py-1 rounded-lg bg-white border border-[#EFE7DD] text-[11px] font-medium text-[#574D46] hover:text-[#2D2622] flex items-center gap-1"
-                          >
-                            <Undo2 size={11} aria-hidden="true" />
-                            <span>되돌리기</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDraftRoutePath([])}
-                            className="min-h-[32px] px-2 py-1 rounded-lg bg-white border border-[#EFE7DD] text-[11px] font-medium text-[#8E8279] hover:text-[#C04224]"
-                          >
-                            지우기
-                          </button>
-                        </div>
+                      {draftGeoPath.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setDraftGeoPath([])}
+                          className="min-h-[32px] px-2 py-1 rounded-lg bg-white border border-[#EFE7DD] text-[11px] font-medium text-[#8E8279] hover:text-[#C04224] flex items-center gap-1"
+                        >
+                          <Undo2 size={11} aria-hidden="true" />
+                          <span>경로 지우기</span>
+                        </button>
                       )}
                     </div>
-
-                    {showRouteDrawer && (
-                      <div className="space-y-1.5">
-                        <div
-                          onClick={handleMiniMapClick}
-                          className="relative h-44 rounded-2xl border border-[#E5D9CB] overflow-hidden cursor-crosshair bg-[#F4EFE6]"
-                        >
-                          <svg
-                            viewBox="0 0 800 380"
-                            className="w-full h-full block"
-                            aria-hidden="true"
-                            preserveAspectRatio="xMidYMid slice"
-                          >
-                            <rect width="800" height="380" fill="#F4EFE6" />
-                            <path d="M40,40 Q180,20 260,110 T310,270 Q170,310 50,230 Z" fill="#E3EFE4" />
-                            <path d="M520,30 Q690,10 760,130 T670,330 Q530,310 490,190 Z" fill="#E8F1EB" />
-                            <path
-                              d="M-20,295 C140,250 240,330 410,275 C560,225 680,270 820,200"
-                              fill="none"
-                              stroke="#D5E7F5"
-                              strokeWidth="28"
-                              strokeLinecap="round"
-                            />
-                            <path
-                              d="M80,105 L320,150 L520,110 L710,155"
-                              fill="none"
-                              stroke="#FFFFFF"
-                              strokeWidth="12"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                            <path
-                              d="M230,20 L290,350"
-                              fill="none"
-                              stroke="#FFFFFF"
-                              strokeWidth="10"
-                              strokeLinecap="round"
-                            />
-                            <path
-                              d="M490,30 L450,360"
-                              fill="none"
-                              stroke="#FFFFFF"
-                              strokeWidth="10"
-                              strokeLinecap="round"
-                            />
-                            {draftRoutePath.length >= 2 && (
-                              <path
-                                d={buildSvgRoutePath(draftRoutePath, 800, 380)}
-                                fill="none"
-                                stroke="#E87A54"
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                              />
-                            )}
-                            {draftRoutePath.map((pt, idx) => (
-                              <circle
-                                key={`${pt.x}-${pt.y}-${idx}`}
-                                cx={(pt.x / 100) * 800}
-                                cy={(pt.y / 100) * 380}
-                                r={idx === 0 || idx === draftRoutePath.length - 1 ? 10 : 6}
-                                fill={idx === 0 ? '#356F4B' : '#E87A54'}
-                                stroke="#FFFFFF"
-                                strokeWidth="3"
-                              />
-                            ))}
-                          </svg>
-                          <div className="absolute top-2 left-2 bg-white/90 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#574D46] pointer-events-none">
-                            지도를 차례로 클릭해 걸은 경로를 그려보세요 ({draftRoutePath.length}점)
-                          </div>
-                        </div>
-                      </div>
+                    {draftGeoPath.length >= 2 && (
+                      <p className="text-[11px] font-semibold text-[#356F4B]">
+                        ✓ 지도에 그린 경로가 저장돼요
+                        {routeDistanceKm.trim() ? ` · ${routeDistanceKm}km` : ''}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1096,6 +1021,18 @@ export function LogTab({
       />
 
       {/* Full-Screen Live GPS Walk Tracker & Nearby Spot Detour Map */}
+      <RouteDrawModal
+        open={showRouteDraw}
+        center={draftGeoPath[0] ?? {lat: 37.5665, lng: 126.978}}
+        initialPath={draftGeoPath.length >= 2 ? draftGeoPath : undefined}
+        title="걸은 경로 그리기"
+        onClose={() => setShowRouteDraw(false)}
+        onComplete={(route) => {
+          setDraftGeoPath(route.path);
+          setDraftRoutePath([]);
+          setRouteDistanceKm(String(Math.round(route.distanceMeters / 100) / 10));
+        }}
+      />
       <LiveWalkTrackerModal
         isOpen={liveTrackerOpen}
         dogs={dogs}
